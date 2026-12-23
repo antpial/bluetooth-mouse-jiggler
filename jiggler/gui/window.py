@@ -1,0 +1,334 @@
+"""Układ okna: status, jeden główny przycisk, ustawienia ruchu, rozwijane szczegóły.
+
+Zasada "łatwiej": na wierzchu tylko to, czego używa się codziennie. Lista
+urządzeń i log są schowane pod "Szczegóły".
+"""
+
+import queue
+import threading
+import tkinter as tk
+from dataclasses import replace
+from tkinter import messagebox
+
+from .. import settings, state
+from ..bluetooth.sdp import DEVICE_NAME
+from . import theme
+from .model import (Device, Status, StatusTracker, compact_log_line, format_interval,
+                    is_running, round_interval)
+from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, PairedDevices, ServiceControl
+from .widgets import LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard
+
+POLL_MS = 1000
+DEVICES_REFRESH_S = 5.0
+SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
+
+# (pole Settings, etykieta, skala logarytmiczna, zaokrąglanie, opis wartości)
+SLIDERS = [
+    ("interval", "Częstotliwość", True, round_interval, format_interval),
+    ("variance", "Losowość przerw", False, round, lambda v: f"± {v:.0f}%"),
+    ("size", "Wielkość ruchu", False, round, lambda v: f"{v:.0f} px"),
+    ("speed", "Prędkość", True, lambda v: round(v / 10) * 10, lambda v: f"{v:.0f} px/s"),
+]
+
+
+class JigglerWindow:
+    def __init__(self, root: tk.Tk):
+        self._root = root
+        self._fonts = theme.Fonts(root)
+        self._tracker = StatusTracker()
+        self._lines: "queue.Queue[str]" = queue.Queue()
+        self._device_updates: "queue.Queue[list[Device]]" = queue.Queue()
+        self._devices: list[Device] = []
+        self._shown_rows: list[str] = []
+        self._busy = False
+        self._running = False
+        self._installed = INSTALLED_MARKER.exists()
+        self._settings = settings.load()
+        self._save_job: str | None = None
+        self._sliders: dict[str, tuple[LeafSlider, tk.Label]] = {}
+        self._describe: dict[str, callable] = {}
+
+        root.title("Jiggler")
+        root.configure(bg=theme.LINEN)
+        root.minsize(480, 0)
+        self._build()
+        root.protocol("WM_DELETE_WINDOW", self._close)
+
+        self._follower = LogFollower(self._lines)
+        if self._installed:
+            self._follower.start()
+        threading.Thread(target=self._watch_devices, name="devices", daemon=True).start()
+        self._poll()
+
+    # --- budowa -----------------------------------------------------------
+
+    def _build(self) -> None:
+        f = self._fonts
+        LeafHeader(self._root, "Jiggler", "Spokojny ruch myszy na drugim komputerze",
+                   f).pack(fill="x")
+        page = tk.Frame(self._root, bg=theme.LINEN, padx=20, pady=4)
+        page.pack(fill="both", expand=True)
+
+        # status
+        card = RoundedCard(page)
+        card.pack(fill="x")
+        self._pebble = Pebble(card.body)
+        self._pebble.pack(side="left", padx=(0, 14))
+        texts = tk.Frame(card.body, bg=theme.PAPER)
+        texts.pack(side="left", fill="x", expand=True)
+        self._status_title = tk.Label(texts, font=f.status, fg=theme.INK, bg=theme.PAPER, anchor="w")
+        self._status_title.pack(fill="x")
+        self._status_detail = tk.Label(texts, font=f.body, fg=theme.MUTED, bg=theme.PAPER,
+                                       anchor="w", justify="left", wraplength=330)
+        self._status_detail.pack(fill="x")
+
+        # przyciski
+        self._btn_main = RoundedButton(page, "Włącz", self._toggle, f.button, height=50)
+        self._btn_main.pack(fill="x", pady=(16, 8))
+        self._btn_pair = RoundedButton(page, "Sparuj nowe urządzenie", self._pair, f.body,
+                                       fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=40)
+        self._btn_pair.pack(fill="x")
+
+        # ustawienia
+        card = RoundedCard(page)
+        card.pack(fill="x", pady=16)
+        head = tk.Frame(card.body, bg=theme.PAPER)
+        head.pack(fill="x", pady=(0, 6))
+        tk.Label(head, text="Rytm ruchu", font=f.status, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        reset = tk.Label(head, text="przywróć domyślne", font=f.small, fg=theme.BARK,
+                         bg=theme.PAPER, cursor="hand2")
+        reset.pack(side="right")
+        reset.bind("<Button-1>", lambda e: self._reset_settings())
+        for name, label, log, rounder, describe in SLIDERS:
+            self._add_slider(card.body, name, label, log, rounder, describe)
+        self._save_note = tk.Label(card.body, text="Zmiany działają od razu.", font=f.small,
+                                   fg=theme.MUTED, bg=theme.PAPER, anchor="w")
+        self._save_note.pack(fill="x", pady=(4, 0))
+
+        # szczegóły (schowane)
+        self._details_toggle = tk.Label(page, font=f.small, fg=theme.BARK, bg=theme.LINEN,
+                                        cursor="hand2", anchor="w")
+        self._details_toggle.pack(fill="x")
+        self._details_toggle.bind("<Button-1>", lambda e: self._toggle_details())
+        self._details = RoundedCard(page)
+        self._build_details(self._details.body)
+        self._details_open = False
+        self._toggle_details(initial=True)
+
+        tk.Label(page, text="Zamknięcie okna nie wyłącza jigglera.", font=f.small,
+                 fg=theme.MUTED, bg=theme.LINEN).pack(side="bottom", anchor="w", pady=(10, 12))
+
+    def _add_slider(self, parent, name, label, log, rounder, describe) -> None:
+        row = tk.Frame(parent, bg=theme.PAPER)
+        row.pack(fill="x", pady=(6, 0))
+        tk.Label(row, text=label, font=self._fonts.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        value_label = tk.Label(row, font=self._fonts.body, fg=theme.BARK, bg=theme.PAPER)
+        value_label.pack(side="right")
+        low, high = settings.LIMITS[name]
+
+        def changed(value: float) -> None:
+            self._settings = replace(self._settings, **{name: value}).clamped()
+            value_label.config(text=describe(value))
+            self._schedule_save()
+
+        slider = LeafSlider(parent, low, high, getattr(self._settings, name), changed,
+                            log=log, rounder=rounder)
+        slider.pack(fill="x")
+        value_label.config(text=describe(slider.value))
+        self._sliders[name] = (slider, value_label)
+        self._describe[name] = describe
+
+    def _build_details(self, body: tk.Frame) -> None:
+        f = self._fonts
+        tk.Label(body, text="Sparowane urządzenia", font=f.label, fg=theme.INK,
+                 bg=theme.PAPER, anchor="w").pack(fill="x")
+        self._device_list = tk.Listbox(
+            body, height=3, font=f.body, bg=theme.LINEN, fg=theme.INK, relief="flat",
+            highlightthickness=0, selectbackground=theme.SAGE, selectforeground=theme.INK,
+            activestyle="none", borderwidth=6)
+        self._device_list.pack(fill="x", pady=(4, 8))
+        self._device_list.bind("<<ListboxSelect>>", lambda e: self._refresh_forget())
+        row = tk.Frame(body, bg=theme.PAPER)
+        row.pack(fill="x")
+        self._btn_forget = RoundedButton(row, "Zapomnij wybrane", self._forget_selected, f.small,
+                                         fill=theme.BARK, hover=theme.BARK_DARK, height=32)
+        self._btn_forget.pack(side="right", anchor="n", padx=(10, 0))
+        tk.Label(row, text="Żeby ponownie sparować to samo urządzenie, zapomnij je tutaj "
+                           "i na drugim komputerze.", font=f.small, fg=theme.MUTED,
+                 bg=theme.PAPER, anchor="w", justify="left", wraplength=225).pack(side="left", fill="x")
+
+        tk.Label(body, text="Log", font=f.label, fg=theme.INK, bg=theme.PAPER,
+                 anchor="w").pack(fill="x", pady=(12, 4))
+        self._log = tk.Text(body, height=8, font=f.mono, bg=theme.LINEN, fg=theme.BARK,
+                            relief="flat", highlightthickness=0, borderwidth=6,
+                            wrap="word", state="disabled")
+        self._log.pack(fill="both", expand=True)
+
+    def _toggle_details(self, initial: bool = False) -> None:
+        if not initial:
+            self._details_open = not self._details_open
+        if self._details_open:
+            self._details.pack(fill="x", pady=(6, 0), after=self._details_toggle)
+            self._details_toggle.config(text="▾  Ukryj szczegóły")
+        else:
+            self._details.pack_forget()
+            self._details_toggle.config(text="▸  Szczegóły: urządzenia i log")
+
+    # --- odświeżanie ------------------------------------------------------
+
+    def _poll(self) -> None:
+        while not self._lines.empty():
+            line = self._lines.get_nowait()
+            self._tracker.feed(line)
+            self._append_log(line)
+        while not self._device_updates.empty():
+            self._devices = self._device_updates.get_nowait()
+
+        states = ServiceControl.states() if self._installed else {}
+        self._running = any(is_running(s) for s in states.values())
+        self._show_status(states)
+        self._show_devices()
+        self._root.after(POLL_MS, self._poll)
+
+    def _show_status(self, states: dict[str, str]) -> None:
+        if self._installed:
+            status = self._tracker.status(states)
+        else:
+            status = Status("Nie zainstalowano", "W terminalu uruchom:  sudo ./install.sh", "error")
+        self._status_title.config(text=status.title)
+        self._status_detail.config(text=status.detail)
+        self._pebble.set_tone(theme.TONES[status.tone], breathing=status.tone in ("connected", "pairing"))
+
+        ready = self._installed and not self._busy
+        if self._busy:
+            self._btn_main.configure_look(text="Chwila…")
+        elif self._running:
+            self._btn_main.configure_look(text="Wyłącz", fill=theme.BARK, hover=theme.BARK_DARK)
+        else:
+            self._btn_main.configure_look(text="Włącz", fill=theme.MOSS, hover=theme.MOSS_DARK)
+        self._btn_main.set_enabled(ready)
+        self._btn_pair.set_enabled(ready and not is_running(states.get(UNIT_PAIR, "")))
+
+    def _watch_devices(self) -> None:
+        """Wątek: co kilka sekund odświeża listę sparowanych (bluetoothctl bywa wolny)."""
+        while True:
+            devices = PairedDevices.list()
+            if devices is not None:
+                self._device_updates.put(devices)
+            threading.Event().wait(DEVICES_REFRESH_S)
+
+    def _show_devices(self) -> None:
+        remembered = state.load_host()
+        rows = []
+        for device in self._devices:
+            if device.address == self._tracker.connected_to:
+                note = "  · połączony"
+            elif device.address == remembered:
+                note = "  · zapamiętany"
+            else:
+                note = ""
+            rows.append(f"{device.name}  ·  {device.address}{note}")
+        rows = rows or ["Brak: kliknij „Sparuj nowe urządzenie”."]
+        if rows != self._shown_rows:  # nie przerysowuj bez potrzeby: zgubiłoby zaznaczenie
+            selected = self._selected_device()
+            self._device_list.delete(0, "end")
+            for row in rows:
+                self._device_list.insert("end", row)
+            if selected in self._devices:
+                self._device_list.selection_set(self._devices.index(selected))
+            self._shown_rows = rows
+        self._refresh_forget()
+
+    def _selected_device(self) -> Device | None:
+        selection = self._device_list.curselection()
+        if selection and selection[0] < len(self._devices):
+            return self._devices[selection[0]]
+        return None
+
+    def _refresh_forget(self) -> None:
+        self._btn_forget.set_enabled(self._selected_device() is not None)
+
+    # --- akcje ------------------------------------------------------------
+
+    def _toggle(self) -> None:
+        if self._running:
+            self._systemctl("stop", *UNITS)
+        else:
+            self._systemctl("start", UNIT_RUN)
+
+    def _pair(self) -> None:
+        self._systemctl("start", UNIT_PAIR)
+
+    def _systemctl(self, verb: str, *units: str) -> None:
+        """W osobnym wątku: okno nie zamarza, nawet gdy polkit pyta o hasło."""
+        self._busy = True
+        self._btn_main.configure_look(text="Chwila…")
+
+        def worker() -> None:
+            error = ServiceControl.run(verb, *units)
+            if error:
+                self._lines.put(f"» Nie udało się ({verb}): {error}")
+            self._busy = False
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _schedule_save(self) -> None:
+        if self._save_job:
+            self._root.after_cancel(self._save_job)
+        self._save_job = self._root.after(SAVE_DELAY_MS, self._save_settings)
+
+    def _save_settings(self) -> None:
+        self._save_job = None
+        try:
+            settings.save(self._settings)
+        except OSError:
+            self._save_note.config(fg=theme.TONES["error"],
+                                   text="Nie mogę zapisać ustawień: uruchom  sudo ./install.sh")
+            return
+        self._save_note.config(fg=theme.MOSS, text="Zapisane. Zmiany działają od razu.")
+        self._root.after(2500, lambda: self._save_note.config(
+            fg=theme.MUTED, text="Zmiany działają od razu."))
+
+    def _reset_settings(self) -> None:
+        self._settings = settings.Settings()
+        for name, (slider, label) in self._sliders.items():
+            value = getattr(self._settings, name)
+            slider.set_value(value)
+            label.config(text=self._describe[name](value))
+        self._schedule_save()
+
+    def _forget_selected(self) -> None:
+        device = self._selected_device()
+        if device is None or not messagebox.askyesno(
+                "Zapomnij urządzenie",
+                f"Usunąć parowanie z {device.name} ({device.address})?\n\n"
+                "Master przestanie się z nim łączyć. Żeby sparować je ponownie, "
+                f"usuń też „{DEVICE_NAME}” w ustawieniach Bluetooth drugiego komputera.",
+                parent=self._root):
+            return
+
+        def worker() -> None:
+            error = PairedDevices.forget(device.address)
+            self._lines.put(f"» Zapomniano {device.name} ({device.address})" if error is None
+                            else f"» Nie udało się zapomnieć {device.address}: {error}")
+            devices = PairedDevices.list()
+            if devices is not None:
+                self._device_updates.put(devices)
+
+        threading.Thread(target=worker, daemon=True).start()
+
+    def _close(self) -> None:
+        self._follower.stop()
+        self._root.destroy()
+
+    def _append_log(self, line: str) -> None:
+        self._log.config(state="normal")
+        self._log.insert("end", compact_log_line(line) + "\n")
+        self._log.see("end")
+        self._log.config(state="disabled")
+
+
+def main() -> None:
+    root = tk.Tk()
+    JigglerWindow(root)
+    root.mainloop()

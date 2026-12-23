@@ -38,9 +38,16 @@ Instalator:
 
 Odinstalowanie wszystkiego: `sudo ./uninstall.sh`.
 
-Aplikacja ([jiggler/gui.py](jiggler/gui.py), Tkinter) działa bez roota:
-**Włącz**, **Wyłącz**, **Sparuj nowego slave'a**, a do tego status połączenia,
-lista sparowanych urządzeń z przyciskiem **Zapomnij wybrane** i log na żywo. Parowanie kończy się samo po pierwszym połączeniu, a adres
+Aplikacja ([jiggler/gui/](jiggler/gui/), Tkinter) działa bez roota. Na wierzchu:
+status połączenia, przycisk **Włącz / Wyłącz**, **Sparuj nowe urządzenie** i
+suwaki **Rytmu ruchu**: częstotliwość, losowość przerw, wielkość ruchu i prędkość.
+Pod „Szczegółami” są lista sparowanych urządzeń z przyciskiem
+**Zapomnij wybrane** i log na żywo.
+
+Suwaki zapisują [ustawienia](jiggler/settings.py) do `/etc/jiggler/settings.json`
+(zapis dla grupy `sudo`). Działający jiggler sprawdza ten plik co sekundę i zmienia
+rytm w locie, bez restartu i bez zrywania połączenia. Opcje `-i`, `-j`, `-s` i `--speed`
+w linii poleceń mają pierwszeństwo przed plikiem. Parowanie kończy się samo po pierwszym połączeniu, a adres
 slave'a zostaje zapamiętany w `/var/lib/jiggler/host`, więc potem wystarczy „Włącz”.
 
 ## Uruchomienie z terminala
@@ -57,7 +64,7 @@ sudo python3 -m jiggler --bt-host AA:BB:CC:DD:EE:FF -p nudge -v   # niewidoczny 
 sudo python3 -m jiggler --block-lid               # także po zamknięciu klapy
 
 # test bez sprzętu i bez roota: ruchy trafiają tylko do logu
-python3 -m jiggler --dry-run --interval 3 --jitter 1
+python3 -m jiggler --dry-run --interval 5 --variance 0
 
 # testy jednostkowe
 python3 -m unittest -v
@@ -107,11 +114,12 @@ to od drugiej strony: master w ogóle nie zaśnie z bezczynności.
 | [jiggler/bluetooth/bluez.py](jiggler/bluetooth/bluez.py) | D-Bus do bluetoothd: adapter, agent parowania, rejestracja SDP |
 | [jiggler/bluetooth/\_\_init\_\_.py](jiggler/bluetooth/__init__.py) | `BluetoothMouse`: składa powyższe w jeden context manager |
 | [jiggler/sinks.py](jiggler/sinks.py) | Dokąd trafia ruch: Bluetooth albo log (dry-run) |
+| [jiggler/settings.py](jiggler/settings.py) | Ustawienia ruchu: plik wspólny dla okienka i usługi, walidacja, odczyt w locie |
 | [jiggler/state.py](jiggler/state.py) | Zapamiętany adres slave'a (`/var/lib/jiggler/host`) |
 | [jiggler/power.py](jiggler/power.py) | Blokada usypiania mastera |
 | [jiggler/jiggler.py](jiggler/jiggler.py) | Pętla: przerwa z losowym odchyleniem, potem wzorzec |
 | [jiggler/\_\_main\_\_.py](jiggler/__main__.py) | CLI i złożenie wszystkiego w `ExitStack` (sprzątanie w odwrotnej kolejności) |
-| [jiggler/gui.py](jiggler/gui.py) | Okienko: sterowanie usługami przez systemctl, status z journalctl |
+| [jiggler/gui/](jiggler/gui/) | Okienko: `model` (stan, bez Tk), `system` (systemctl, bluetoothctl, journalctl), `theme` (leśna paleta), `widgets` (karty, suwaki, kamyk statusu, gałązka na Canvas), `window` (układ) |
 | [install.sh](install.sh), [systemd/](systemd/), [polkit/](polkit/), [desktop/](desktop/) | Instalacja: usługi, bluetoothd, uprawnienia, skrót |
 | [tests/](tests/) | Testy raportów, wzorców, pętli, kanału control HIDP, rekordu SDP i stanu okienka |
 
@@ -122,6 +130,6 @@ Ciekawostki do własnej analizy:
 * Raport leci z nagłówkiem HIDP `a1` (dane, raport wejściowy), np.
   `a1 00 ff 00 00` to „przesuń o 1 piksel w lewo”: bajt `0xff` to −1 w kodzie U2.
 * Na slave'ie (Linux) `sudo evtest` pokaże zdarzenia ruchu od „Wireless Optical Mouse”.
-* Rozmiar kwadratu zmienisz w parametrze `size` funkcji `square` w
-  [jiggler/patterns.py](jiggler/patterns.py).
+* Wielkość i prędkość ruchu ustawisz suwakami w okienku albo opcjami `-s` i `--speed`.
+  Zakresy suwaków są w `LIMITS` w [jiggler/settings.py](jiggler/settings.py).
 * Nazwę urządzenia zmienisz w stałej `DEVICE_NAME` w [jiggler/bluetooth/sdp.py](jiggler/bluetooth/sdp.py).

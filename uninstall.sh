@@ -10,7 +10,7 @@ rm -f /etc/systemd/system/jiggler.service /etc/systemd/system/jiggler-pair.servi
       /etc/systemd/system/bluetooth.service.d/bluetooth-noinput.conf \
       /etc/polkit-1/rules.d/50-jiggler.rules \
       /usr/share/applications/jiggler.desktop
-rm -rf /opt/jiggler /var/lib/jiggler
+rm -rf /opt/jiggler /var/lib/jiggler /etc/jiggler
 systemctl daemon-reload
 systemctl restart bluetooth
 echo "Odinstalowano. Własne myszy i klawiatury Bluetooth mastera znowu działają."

@@ -21,6 +21,15 @@ chmod -R u=rwX,go=rX "$PREFIX"
 echo "==> Katalog stanu /var/lib/jiggler (zapamiętany adres slave'a)"
 install -d -m 755 /var/lib/jiggler
 
+echo "==> Ustawienia /etc/jiggler (zapis dla grupy sudo, czyli dla okienka)"
+# setgid (2775): nowe pliki dziedziczą grupę sudo, więc okienko może je podmieniać.
+install -d -m 2775 -o root -g sudo /etc/jiggler
+if [[ ! -f /etc/jiggler/settings.json ]]; then
+    echo '{}' > /etc/jiggler/settings.json
+fi
+chown root:sudo /etc/jiggler/settings.json
+chmod 664 /etc/jiggler/settings.json
+
 echo "==> Usługi systemd, reguła polkit, skrót w menu aplikacji"
 install -m 644 "$SRC/systemd/jiggler.service" "$SRC/systemd/jiggler-pair.service" /etc/systemd/system/
 install -m 644 "$SRC/polkit/50-jiggler.rules" /etc/polkit-1/rules.d/

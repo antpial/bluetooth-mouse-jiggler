@@ -3,8 +3,9 @@
 import unittest
 from pathlib import Path
 
-from jiggler.gui import (GREEN, GREY, ORANGE, RED, Device, StatusTracker, UNIT_PAIR,
-                         UNIT_RUN, parse_paired)
+from jiggler.gui.model import (Device, StatusTracker, compact_log_line, format_interval,
+                               parse_paired)
+from jiggler.gui.system import UNIT_PAIR, UNIT_RUN
 
 SOURCES = Path(__file__).parent.parent / "jiggler" / "bluetooth"
 ON = {UNIT_RUN: "active", UNIT_PAIR: "inactive"}
@@ -21,17 +22,17 @@ class StatusTrackerTest(unittest.TestCase):
     def test_connection_lifecycle(self):
         t = StatusTracker()
         t.feed("... INFO jiggler.bluetooth.hidp: Czekam na slave'a AA:BB:CC:DD:EE:FF")
-        self.assertEqual(t.status(ON).color, ORANGE)
+        self.assertEqual(t.status(ON).tone, "waiting")
         t.feed("... INFO jiggler.bluetooth.hidp: Połączono ze slave'em AA:BB:CC:DD:EE:FF")
-        self.assertEqual(t.status(ON).color, GREEN)
-        self.assertIn("AA:BB:CC:DD:EE:FF", t.status(ON).text)
+        self.assertEqual(t.status(ON).tone, "connected")
+        self.assertIn("AA:BB:CC:DD:EE:FF", t.status(ON).detail)
         t.feed("... WARNING jiggler.bluetooth.hidp: Rozłączono: slave się rozłączył")
-        self.assertEqual(t.status(ON).color, ORANGE)
+        self.assertEqual(t.status(ON).tone, "waiting")
 
     def test_stopped_and_failed_services(self):
         t = StatusTracker()
-        self.assertEqual(t.status({UNIT_RUN: "inactive", UNIT_PAIR: "inactive"}).color, GREY)
-        self.assertEqual(t.status({UNIT_RUN: "failed", UNIT_PAIR: "inactive"}).color, RED)
+        self.assertEqual(t.status({UNIT_RUN: "inactive", UNIT_PAIR: "inactive"}).tone, "off")
+        self.assertEqual(t.status({UNIT_RUN: "failed", UNIT_PAIR: "inactive"}).tone, "error")
 
 
 class ParsePairedTest(unittest.TestCase):
@@ -43,6 +44,22 @@ class ParsePairedTest(unittest.TestCase):
             Device("11:22:33:44:55:66", "Office-PC"),
             Device("AA:BB:CC:DD:EE:FF", "Laptop z spacjami"),
         ])
+
+
+class FormatIntervalTest(unittest.TestCase):
+    def test_human_readable_intervals(self):
+        self.assertEqual(format_interval(12), "co 12 s")
+        self.assertEqual(format_interval(150), "co 2 min 30 s")
+        self.assertEqual(format_interval(300), "co 5 min")
+
+
+class CompactLogLineTest(unittest.TestCase):
+    def test_shortens_jiggler_lines_and_marks_warnings(self):
+        self.assertEqual(compact_log_line("2026-12-23 14:18:19,636 INFO    jiggler.power: Blokada"),
+                         "14:18:19  Blokada")
+        self.assertEqual(compact_log_line("2026-12-23 14:18:19,636 WARNING jiggler.jiggler: Slave"),
+                         "14:18:19  ⚠ Slave")
+        self.assertEqual(compact_log_line("Started jiggler.service"), "Started jiggler.service")
 
 
 if __name__ == "__main__":

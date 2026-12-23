@@ -15,7 +15,7 @@ potrzebuje żadnego oprogramowania. Opis dla użytkownika jest w README.md.
 
 ```bash
 python3 -m unittest -v                          # testy (bez sprzętu i roota)
-python3 -m jiggler --dry-run -i 3 -j 0          # pętla bez Bluetootha: ruchy w logu
+python3 -m jiggler --dry-run -i 5 -j 0          # pętla bez Bluetootha: ruchy w logu
 python3 -m jiggler.gui                          # okienko (bez roota)
 sudo ./install.sh                               # instalacja do /opt/jiggler + usługi
 journalctl -u jiggler -u jiggler-pair -f        # logi usług (użytkownik jest w grupie adm)
@@ -29,8 +29,11 @@ jigglera, btmon) podaj użytkownikowi do wykonania i poproś o wklejenie logu.
 Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu”):
 
 - `hid.py`: deskryptor raportu HID i 4-bajtowy raport myszy.
-- `patterns.py`: wzorce ruchu (domyślny `square`).
-- `jiggler.py`: pętla.
+- `patterns.py`: wzorce ruchu `(rng, size) -> [Move]` (domyślny `square`).
+- `settings.py`: interval, variance, size, speed. Plik `/etc/jiggler/settings.json`
+  zapisuje okienko, a `SettingsWatcher` w usłudze czyta go w locie (mtime co 1 s).
+  Plik jest zapisywalny dla grupy sudo, więc root tylko przycina z niego liczby do `LIMITS`.
+- `jiggler.py`: pętla; prędkość = `STEP_PX / przerwa między krokami`.
 - `sinks.py`: `BluetoothSink` albo `LogSink` (dry-run).
 - `bluetooth/`: `BluetoothMouse` składa trzy moduły:
   - `hidp.py`: własne gniazda L2CAP 0x11/0x13, kanał control, ponowne łączenie, wątek `bt-hid`,
@@ -39,9 +42,16 @@ Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu�
 - `power.py`: blokada usypiania przez `systemd-inhibit`.
 - `state.py`: zapamiętany slave w `/var/lib/jiggler/host`.
 - `__main__.py`: CLI, składa wszystko w `ExitStack`.
-- `gui.py`: Tkinter. Działa bez roota i steruje usługami `jiggler.service`
-  i `jiggler-pair.service` przez systemctl (bez hasła dzięki regule polkit).
-  Stan połączenia czyta z journalctl.
+- `gui/`: Tkinter, działa bez roota. Usługami `jiggler.service` i `jiggler-pair.service`
+  steruje przez systemctl (bez hasła dzięki regule polkit), stan czyta z journalctl.
+  Moduły:
+  - `model` (logika bez Tk, testowana),
+  - `system`,
+  - `theme`: leśna paleta (len, mech, kora, woda), trzymaj się jej przy zmianach wyglądu,
+  - `widgets`: własne zaokrąglone widżety na Canvas,
+  - `window`.
+
+  Codzienne rzeczy są na wierzchu, a urządzenia i log pod „Szczegóły”.
 
 ## Zasady kodu
 
@@ -56,6 +66,13 @@ Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu�
 - Pilnuje tego test: nowe wzorce trafiają do `PATTERNS`, a test sprawdza je automatycznie.
 - Nie wpisuj do repozytorium prawdziwych adresów MAC ani nazw urządzeń użytkownika.
   W testach używaj zmyślonych, np. `11:22:33:44:55:66`.
+
+## Podgląd okienka bez pulpitu
+
+Okienko da się obejrzeć bez dostępu do ekranu użytkownika: uruchom je pod
+`xvfb-run`, zrób zrzut przez `xwd -root` i przekonwertuj do PNG przez PIL.
+PIL nie czyta XWD, więc potrzebny jest krótki parser nagłówka: 25 pól uint32 big-endian, piksele BGRX.
+Zrzut przez XWayland na prawdziwym ekranie nie działa.
 
 ## Pułapki, które już wystąpiły
 

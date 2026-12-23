@@ -9,15 +9,16 @@ Tu tylko składamy klocki:
 
 import argparse
 import logging
+from pathlib import Path
 import os
 import signal
 import sys
 from contextlib import ExitStack
 
 from .bluetooth import BluetoothError, BluetoothMouse
-from .jiggler import Jiggler, Timing
+from . import settings, state
+from .jiggler import Jiggler
 from .patterns import PATTERNS
-from . import state
 from .power import SleepInhibitor
 from .sinks import BluetoothSink, LogSink, MouseSink
 
@@ -27,14 +28,20 @@ log = logging.getLogger("jiggler")
 def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p = argparse.ArgumentParser(prog="jiggler", description=__doc__,
                                 formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("-i", "--interval", type=float, default=30.0,
-                   help="średnia przerwa między poruszeniami w sekundach (domyślnie 30)")
-    p.add_argument("-j", "--jitter", type=float, default=10.0,
-                   help="losowe odchylenie przerwy +/- w sekundach (domyślnie 10)")
+    # Parametry ruchu: bez podania obowiązuje plik ustawień (okienko), zmieniany w locie.
+    d = settings.Settings()
+    p.add_argument("-i", "--interval", type=float,
+                   help=f"średnia przerwa między ruchami w sekundach (domyślnie {d.interval:.0f})")
+    p.add_argument("-j", "--variance", type=float,
+                   help=f"losowe odchylenie przerwy w %% (domyślnie {d.variance:.0f})")
+    p.add_argument("-s", "--size", type=int,
+                   help=f"wielkość ruchu w pikselach (domyślnie {d.size})")
+    p.add_argument("--speed", type=float,
+                   help=f"prędkość kursora w px/s (domyślnie {d.speed:.0f})")
+    p.add_argument("--settings", type=Path, default=settings.SETTINGS_FILE,
+                   help=f"plik ustawień (domyślnie {settings.SETTINGS_FILE})")
     p.add_argument("-p", "--pattern", choices=sorted(PATTERNS), default="square",
-                   help="wzorzec ruchu (domyślnie square: kwadrat 40x40 px)")
-    p.add_argument("--step-delay", type=float, default=0.02,
-                   help="przerwa między krokami wzorca w sekundach (domyślnie 0.02)")
+                   help="wzorzec ruchu (domyślnie square)")
     p.add_argument("--pair", action="store_true",
                    help="tryb parowania: master widoczny i akceptuje nowego slave'a")
     p.add_argument("--bt-host", metavar="ADRES",
@@ -79,8 +86,10 @@ def main(argv: list[str] | None = None) -> int:
                 stack.enter_context(SleepInhibitor(block_lid=args.block_lid))
 
             sink = make_sink(args, stack)
-            jiggler = Jiggler(sink, PATTERNS[args.pattern],
-                              Timing(args.interval, args.jitter, args.step_delay))
+            watcher = settings.SettingsWatcher(args.settings, overrides={
+                "interval": args.interval, "variance": args.variance,
+                "size": args.size, "speed": args.speed})
+            jiggler = Jiggler(sink, PATTERNS[args.pattern], watcher)
 
             # Ctrl+C i `systemctl stop` kończą pętlę łagodnie, a ExitStack sprząta
             # wszystko w odwrotnej kolejności: połączenie Bluetooth, blokada usypiania.
