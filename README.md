@@ -10,6 +10,7 @@
   <img alt="Linux" src="https://img.shields.io/badge/master-Linux%20%2B%20BlueZ-7a5c45">
   <img alt="Slave" src="https://img.shields.io/badge/slave-Windows%20%7C%20macOS%20%7C%20Linux-6c9fb5">
   <img alt="Bez zależności" src="https://img.shields.io/badge/zale%C5%BCno%C5%9Bci-tylko%20systemowe-a8a194">
+  <a href="LICENSE"><img alt="Licencja MIT" src="https://img.shields.io/badge/licencja-MIT-d49d48"></a>
 </p>
 
 <p align="center">
@@ -33,6 +34,7 @@ mysz jak każdą inną. Całą pracę wykonuje laptop z Linuksem (**master**).
 - [Rozwiązywanie problemów](#rozwiązywanie-problemów)
 - [Budowa projektu](#budowa-projektu)
 - [Rozwój](#rozwój)
+- [Licencja](#licencja)
 
 ## Funkcje
 
@@ -275,3 +277,9 @@ Ciekawostki do własnej analizy:
 - Nowy kształt to funkcja zwracająca punkty łamanej oraz wpis w `PATTERNS`,
   `LABELS` i `TRACED` w `jiggler/patterns.py`. Kafelek w okienku i testy
   pojawią się same.
+
+## Licencja
+
+Projekt jest udostępniony na licencji [MIT](LICENSE): możesz go używać,
+zmieniać i rozpowszechniać, także komercyjnie, pod warunkiem zachowania
+informacji o prawach autorskich i treści licencji.
