@@ -59,7 +59,8 @@ Kolejność warstw (drzewo plików: README.md, sekcja „Budowa projektu”):
   - `dachshund`: jamnik w stopce; po kliknięciu podskakuje i pokazuje serduszko „ADA”,
   - `window`.
 
-  Codzienne rzeczy są na wierzchu, a urządzenia i log pod „Szczegóły”.
+  Dwie kolumny: po lewej „co i kiedy” (status, przyciski, czas działania), po prawej „jak”
+  (kształt, suwaki). Urządzenia i log są pod „Szczegóły”. Okno ma mieścić się bez przewijania.
 
 ## Zasady kodu
 

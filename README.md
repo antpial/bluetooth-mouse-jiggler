@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Okno aplikacji Jiggler: status połączenia, wybór kształtu i suwaki rytmu ruchu" width="380">
+  <img src="docs/screenshot.png" alt="Okno aplikacji Jiggler: po lewej status, przyciski i czas działania, po prawej kształt i suwaki rytmu ruchu" width="720">
 </p>
 
 Komputer docelowy (**slave**) widzi zwykłą mysz Bluetooth o nazwie

@@ -1,7 +1,9 @@
-"""Układ okna: status, jeden główny przycisk, czas działania, ustawienia ruchu, szczegóły.
+"""Układ okna: dwie kolumny, pod nimi rozwijane szczegóły.
 
-Zasada "łatwiej": na wierzchu tylko to, czego używa się codziennie. Lista
-urządzeń i log są schowane pod "Szczegóły".
+Lewa kolumna to "co i kiedy": status, Włącz/Wyłącz, parowanie i czas działania.
+Prawa to "jak": kształt i rytm ruchu. Dzięki temu całe okno mieści się na
+ekranie laptopa bez przewijania. Zasada "łatwiej": na wierzchu tylko to, czego
+używa się codziennie; lista urządzeń i log są schowane pod "Szczegóły".
 
 Czas działania okienko tylko zapisuje (stop_at w ustawieniach), a pilnuje go
 sama usługa: jiggler wyłączy się o czasie także przy zamkniętym okienku.
@@ -32,6 +34,8 @@ DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
 CLOSE_TIMEOUT_S = 15  # tyle najwyżej czekamy na zatrzymanie usług przy zamykaniu okna
 SCREEN_MARGIN = 110  # miejsce na panele pulpitu i ramkę okna: okno nie wystaje poza ekran
+COLUMN_GAP = 18
+MIN_WIDTH = 900  # dwie kolumny po ~430 px
 
 # (napis na przycisku, czas w sekundach); None = bez limitu
 TIME_PRESETS = [("Bez limitu", None), ("30 min", 1800), ("1 h", 3600), ("2 h", 7200), ("4 h", 14400)]
@@ -65,7 +69,7 @@ class JigglerWindow:
 
         root.title("Jiggler")
         root.configure(bg=theme.LINEN)
-        root.minsize(480, 320)
+        root.minsize(MIN_WIDTH, 320)
         theme.configure_styles(root)
         self._build()
         root.protocol("WM_DELETE_WINDOW", self._close)
@@ -86,9 +90,16 @@ class JigglerWindow:
         self._scroll.pack(fill="both", expand=True)
         page = tk.Frame(self._scroll.body, bg=theme.LINEN, padx=20, pady=4)
         page.pack(fill="both", expand=True)
+        page.columnconfigure((0, 1), weight=1, uniform="column")
+        left = tk.Frame(page, bg=theme.LINEN)
+        left.grid(row=0, column=0, sticky="nsew", padx=(0, COLUMN_GAP // 2))
+        right = tk.Frame(page, bg=theme.LINEN)
+        right.grid(row=0, column=1, sticky="nsew", padx=(COLUMN_GAP // 2, 0))
+        bottom = tk.Frame(page, bg=theme.LINEN)
+        bottom.grid(row=1, column=0, columnspan=2, sticky="ew", pady=(12, 8))
 
-        # status
-        card = RoundedCard(page)
+        # lewa kolumna: status
+        card = RoundedCard(left)
         card.pack(fill="x")
         self._pebble = Pebble(card.body)
         self._pebble.pack(side="left", padx=(0, 14))
@@ -101,17 +112,25 @@ class JigglerWindow:
         self._status_detail.pack(fill="x")
 
         # przyciski
-        self._btn_main = RoundedButton(page, "Włącz", self._toggle, f.button, height=50)
+        self._btn_main = RoundedButton(left, "Włącz", self._toggle, f.button, height=50)
         self._btn_main.pack(fill="x", pady=(16, 8))
-        self._btn_pair = RoundedButton(page, "Sparuj nowe urządzenie", self._pair, f.body,
+        self._btn_pair = RoundedButton(left, "Sparuj nowe urządzenie", self._pair, f.body,
                                        fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=40)
         self._btn_pair.pack(fill="x")
 
-        self._build_time_card(page)
+        self._build_time_card(left)
 
-        # ustawienia
-        card = RoundedCard(page)
-        card.pack(fill="x", pady=(0, 16))
+        # lewa kolumna, na dole: jamnik; wyrównuje obie kolumny do jednej wysokości
+        footer = tk.Frame(left, bg=theme.LINEN)
+        footer.pack(side="bottom", fill="x")
+        Dachshund(footer, f).pack(side="right")
+        tk.Label(footer, text="Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie).",
+                 font=f.small, fg=theme.MUTED, bg=theme.LINEN,
+                 justify="left").pack(side="left", anchor="s", pady=(0, 6))
+
+        # prawa kolumna: ustawienia ruchu
+        card = RoundedCard(right)
+        card.pack(fill="x")
         head = tk.Frame(card.body, bg=theme.PAPER)
         head.pack(fill="x", pady=(0, 6))
         tk.Label(head, text="Rytm ruchu", font=f.status, fg=theme.INK, bg=theme.PAPER).pack(side="left")
@@ -131,27 +150,20 @@ class JigglerWindow:
                                    fg=theme.MUTED, bg=theme.PAPER, anchor="w")
         self._save_note.pack(fill="x", pady=(4, 0))
 
-        # szczegóły (schowane)
-        self._details_toggle = tk.Label(page, font=f.small, fg=theme.BARK, bg=theme.LINEN,
+        # pod kolumnami: szczegóły (schowane)
+        self._details_toggle = tk.Label(bottom, font=f.small, fg=theme.BARK, bg=theme.LINEN,
                                         cursor="hand2", anchor="w")
         self._details_toggle.pack(fill="x")
         self._details_toggle.bind("<Button-1>", lambda e: self._toggle_details())
-        self._details = RoundedCard(page)
+        self._details = RoundedCard(bottom)
         self._build_details(self._details.body)
         self._details_open = False
         self._toggle_details(initial=True)
 
-        footer = tk.Frame(page, bg=theme.LINEN)
-        footer.pack(side="bottom", fill="x", pady=(4, 6))
-        Dachshund(footer, f).pack(side="right")
-        tk.Label(footer, text="Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie).",
-                 font=f.small, fg=theme.MUTED, bg=theme.LINEN,
-                 justify="left").pack(side="left", anchor="s", pady=(0, 6))
-
     def _build_time_card(self, page: tk.Frame) -> None:
         f = self._fonts
         card = RoundedCard(page)
-        card.pack(fill="x", pady=16)
+        card.pack(fill="x", pady=(16, 0))
         tk.Label(card.body, text="Czas działania", font=f.status, fg=theme.INK, bg=theme.PAPER,
                  anchor="w").pack(fill="x", pady=(0, 8))
         chips = tk.Frame(card.body, bg=theme.PAPER)
@@ -204,6 +216,12 @@ class JigglerWindow:
 
     def _build_details(self, body: tk.Frame) -> None:
         f = self._fonts
+        body.columnconfigure((0, 1), weight=1, uniform="column")
+        devices = tk.Frame(body, bg=theme.PAPER)
+        devices.grid(row=0, column=0, sticky="nsew", padx=(0, COLUMN_GAP))
+        logs = tk.Frame(body, bg=theme.PAPER)
+        logs.grid(row=0, column=1, sticky="nsew")
+        body = devices
         tk.Label(body, text="Sparowane urządzenia", font=f.label, fg=theme.INK,
                  bg=theme.PAPER, anchor="w").pack(fill="x")
         self._device_list = tk.Listbox(
@@ -221,9 +239,9 @@ class JigglerWindow:
                            "i na drugim komputerze.", font=f.small, fg=theme.MUTED,
                  bg=theme.PAPER, anchor="w", justify="left", wraplength=225).pack(side="left", fill="x")
 
-        tk.Label(body, text="Log", font=f.label, fg=theme.INK, bg=theme.PAPER,
-                 anchor="w").pack(fill="x", pady=(12, 4))
-        self._log = tk.Text(body, height=8, font=f.mono, bg=theme.LINEN, fg=theme.BARK,
+        tk.Label(logs, text="Log", font=f.label, fg=theme.INK, bg=theme.PAPER,
+                 anchor="w").pack(fill="x")
+        self._log = tk.Text(logs, height=8, font=f.mono, bg=theme.LINEN, fg=theme.BARK,
                             relief="flat", highlightthickness=0, borderwidth=6,
                             wrap="word", state="disabled")
         self._log.pack(fill="both", expand=True)
@@ -245,7 +263,7 @@ class JigglerWindow:
         self._root.update_idletasks()
         wanted = self._header.winfo_reqheight() + self._scroll.content_height()
         limit = self._root.winfo_screenheight() - SCREEN_MARGIN
-        width = max(self._root.winfo_width(), self._root.winfo_reqwidth(), 480)
+        width = max(self._root.winfo_width(), self._root.winfo_reqwidth(), MIN_WIDTH)
         self._root.geometry(f"{width}x{min(wanted, limit)}")
         self._scroll.scroll_to(1.0 if scroll_to_end else 0.0)
 
