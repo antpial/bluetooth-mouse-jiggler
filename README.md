@@ -109,7 +109,7 @@ sudo apt install python3-dbus python3-gi python3-tk bluez
 ## Installation
 
 ```bash
-git clone <repository-url> jiggler
+git clone https://github.com/antpial/bluetooth-mouse-jiggler.git jiggler
 cd jiggler
 sudo ./install.sh
 ```
