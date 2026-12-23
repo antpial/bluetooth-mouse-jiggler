@@ -34,6 +34,8 @@ echo "==> Usługi systemd, reguła polkit, skrót w menu aplikacji"
 install -m 644 "$SRC/systemd/jiggler.service" "$SRC/systemd/jiggler-pair.service" /etc/systemd/system/
 install -m 644 "$SRC/polkit/50-jiggler.rules" /etc/polkit-1/rules.d/
 install -m 644 "$SRC/desktop/jiggler.desktop" /usr/share/applications/
+install -D -m 644 "$SRC/jiggler/gui/icon.png" /usr/share/icons/hicolor/256x256/apps/jiggler.png
+gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 
 bluetooth_changed=0
 if ! cmp -s "$SRC/systemd/bluetooth-noinput.conf" "$DROPIN"; then

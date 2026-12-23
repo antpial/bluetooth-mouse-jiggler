@@ -15,9 +15,9 @@ import threading
 import time
 import tkinter as tk
 from dataclasses import replace
-from tkinter import messagebox
-
 from datetime import datetime
+from pathlib import Path
+from tkinter import messagebox
 
 from .. import patterns, settings, state, timer
 from ..bluetooth.sdp import DEVICE_NAME
@@ -29,6 +29,7 @@ from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, P
 from .widgets import (LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard, ScrollArea,
                       ShapePicker)
 
+ICON = Path(__file__).with_name("icon.png")  # jamnik; ten sam plik trafia do menu aplikacji
 POLL_MS = 1000
 DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
@@ -68,6 +69,8 @@ class JigglerWindow:
         self._describe: dict[str, callable] = {}
 
         root.title("Jiggler")
+        self._icon = tk.PhotoImage(file=ICON)  # trzymamy referencję, inaczej Tk zgubi obrazek
+        root.iconphoto(True, self._icon)
         root.configure(bg=theme.LINEN)
         root.minsize(MIN_WIDTH, 320)
         theme.configure_styles(root)

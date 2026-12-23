@@ -288,6 +288,7 @@ jiggler/
     ├── theme.py      forest palette and fonts
     ├── widgets.py    rounded cards, sliders, shape tiles
     ├── dachshund.py  the dachshund 🐕
+    ├── icon.png      app icon (also installed to the application menu)
     └── window.py     window layout: two columns and details
 install.sh, uninstall.sh   system installation
 systemd/, polkit/, desktop/   services, permissions, shortcut
