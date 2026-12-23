@@ -49,9 +49,10 @@ mysz jak każdą inną. Całą pracę wykonuje laptop z Linuksem (**master**).
   wielkość ruchu i prędkość. Zmiany działają od razu, bez zrywania połączenia.
 - **Czas działania:** na 30 min, 1 h, 2 h, 4 h albo do wybranej godziny.
   Potem jiggler sam się wyłącza, nawet przy zamkniętym okienku.
-- **Okienko** w spokojnym, leśnym stylu. Zawiera włączanie i wyłączanie,
-  parowanie nowych urządzeń, listę sparowanych urządzeń i log na żywo.
-  W stopce czeka jamnik 🐕, którego warto kliknąć.
+- **Okienko** w spokojnym, leśnym stylu, z dwiema kolumnami, mieści się na
+  ekranie laptopa bez przewijania. Zawiera włączanie i wyłączanie, czas działania,
+  kształt i rytm ruchu, parowanie nowych urządzeń, listę sparowanych urządzeń
+  i log na żywo. Pod czasem działania czeka jamnik 🐕, którego warto kliknąć.
 - **Samo się łączy.** Master pamięta slave'a i po jego uśpieniu albo
   oddaleniu się wznawia połączenie.
 - **Master nie zaśnie** z powodu bezczynności, ale ekran może się wygaszać.
@@ -77,7 +78,10 @@ flowchart LR
 3. Mysz Bluetooth sama inicjuje połączenie, dlatego master pamięta adres
    slave'a i ponawia połączenie co 10 s.
 4. Okienko działa jako zwykły użytkownik. Usługą steruje przez `systemctl`,
-   a rytm ruchu przekazuje przez plik ustawień, który usługa śledzi w locie.
+   a rytm ruchu i limit czasu przekazuje przez plik ustawień, który usługa
+   śledzi w locie.
+5. Limitu czasu pilnuje sama usługa: o ustalonej godzinie kończy pracę,
+   więc działa to także wtedy, gdy okienko jest zamknięte.
 
 ## Wymagania
 
@@ -132,13 +136,19 @@ w katalogu `/opt/jiggler`.
 3. Po połączeniu master sam wyłącza widoczność i zapamiętuje slave'a.
    Od tej pory wystarczy **Włącz**.
 
-W karcie „Czas działania” wybierz, na jak długo albo do której godziny
-jiggler ma działać. Wybór od razu go włącza, a po czasie sam się wyłączy.
-Ręczne **Wyłącz** kasuje limit.
+Okno ma dwie kolumny:
 
-Kształt i rytm ruchu zmienisz w karcie „Rytm ruchu”. Lista sparowanych
-urządzeń i log są pod „Szczegóły”. **Zamknięcie okna wyłącza jigglera**,
-a zminimalizowanie nie.
+| Lewa: co i kiedy | Prawa: jak |
+|---|---|
+| Status połączenia, **Włącz / Wyłącz**, **Sparuj nowe urządzenie** | Kształt ruchu: osiem kafelków z podglądem |
+| **Czas działania:** bez limitu, 30 min, 1 h, 2 h, 4 h albo „do godziny” (np. `17:30`) | Suwaki: częstotliwość, losowość przerw, wielkość i prędkość |
+
+- Wybór czasu od razu włącza jigglera. Pod przyciskami widać, kiedy się
+  wyłączy, np. „Wyłączy się o 17:30 (za 1 h 12 min)”. Ręczne **Wyłącz** kasuje limit.
+- Zmiany kształtu i rytmu działają od razu, bez zrywania połączenia.
+  „Przywróć domyślne” nie rusza ustawionego czasu.
+- Lista sparowanych urządzeń i log są pod „Szczegóły”, pod obiema kolumnami.
+- **Zamknięcie okna wyłącza jigglera** i kasuje limit, a zminimalizowanie nie.
 
 ### Terminal
 
@@ -197,8 +207,8 @@ Po wybudzeniu master sam połączy się ponownie ze slave'em.
 - Agent parowania zezwala sparowanym urządzeniom wyłącznie na usługę HID.
   Odrzuca np. próby połączenia jak ze słuchawkami.
 - Plik ustawień jest zapisywalny dla grupy `sudo`, więc usługa traktuje go
-  jak niezaufane dane: czyta wyłącznie liczby i nazwę kształtu, przycinając je
-  do bezpiecznych zakresów.
+  jak niezaufane dane: czyta wyłącznie liczby, nazwę kształtu i godzinę końca,
+  przycinając je do bezpiecznych zakresów.
 - Reguła polkit obejmuje tylko `start`, `stop` i `restart` dwóch usług jigglera,
   wyłącznie dla zalogowanych lokalnie członków grupy `sudo`.
 
@@ -227,6 +237,14 @@ Działa już inny jiggler albo bluetoothd ma włączoną wtyczkę `input`.
 Wbudowane kształty są odporne na przyspieszenie wskaźnika. Jeśli dopisujesz
 własny wzorzec, ruch „tam” i „z powrotem” musi składać się z kroków o tej
 samej długości (patrz `jiggler/patterns.py`).
+</details>
+
+<details>
+<summary><b>Jiggler sam się wyłączył</b></summary>
+
+Najpewniej minął ustawiony czas działania. W logu (`journalctl -u jiggler`)
+pojawi się wtedy „Czas minął: wyłączam się zgodnie z ustawionym limitem”.
+Ponowne **Włącz** uruchamia go już bez limitu.
 </details>
 
 <details>
@@ -260,7 +278,7 @@ jiggler/
     ├── theme.py      leśna paleta i czcionki
     ├── widgets.py    zaokrąglone karty, suwaki, kafelki kształtów
     ├── dachshund.py  jamnik 🐕
-    └── window.py     układ okna
+    └── window.py     układ okna: dwie kolumny i szczegóły
 install.sh, uninstall.sh   instalacja systemowa
 systemd/, polkit/, desktop/   usługi, uprawnienia, skrót
 tests/                testy (bez sprzętu)
@@ -273,7 +291,7 @@ po polsku. Dobra kolejność czytania to kolejność z listy powyżej.
 ## Rozwój
 
 ```bash
-python3 -m unittest -v                  # testy: raporty HID, kształty, ustawienia, HIDP, SDP, okienko
+python3 -m unittest -v                  # testy: raporty HID, kształty, ustawienia, limit czasu, HIDP, SDP, okienko
 python3 -m jiggler --dry-run -i 5 -j 0  # pętla bez Bluetootha
 python3 -m jiggler.gui                  # okienko z katalogu projektu
 ```
