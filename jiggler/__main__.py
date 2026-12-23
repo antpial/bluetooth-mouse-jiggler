@@ -9,6 +9,8 @@ Tu tylko składamy klocki:
 
 import argparse
 import logging
+import time
+from datetime import datetime
 from pathlib import Path
 import os
 import signal
@@ -16,7 +18,7 @@ import sys
 from contextlib import ExitStack
 
 from .bluetooth import BluetoothError, BluetoothMouse
-from . import settings, state
+from . import settings, state, timer
 from .jiggler import Jiggler
 from .patterns import PATTERNS
 from .power import SleepInhibitor
@@ -38,6 +40,11 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help=f"wielkość ruchu w pikselach (domyślnie {d.size})")
     p.add_argument("--speed", type=float,
                    help=f"prędkość kursora w px/s (domyślnie {d.speed:.0f})")
+    limit = p.add_mutually_exclusive_group()
+    limit.add_argument("--for", dest="run_for", metavar="CZAS",
+                       help="działaj tylko przez podany czas, np. 90m, 2h, 1h30m")
+    limit.add_argument("--until", metavar="GODZINA",
+                       help="działaj do podanej godziny, np. 17:30 (dziś albo jutro)")
     p.add_argument("--settings", type=Path, default=settings.SETTINGS_FILE,
                    help=f"plik ustawień (domyślnie {settings.SETTINGS_FILE})")
     p.add_argument("-p", "--pattern", choices=list(PATTERNS),
@@ -55,7 +62,21 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
     p.add_argument("--dry-run", action="store_true",
                    help="bez sprzętu: tylko loguj ruchy (nie wymaga roota)")
     p.add_argument("-v", "--verbose", action="store_true", help="więcej logów")
-    return p.parse_args(argv)
+    args = p.parse_args(argv)
+    try:
+        args.stop_at = _stop_at(args)
+    except ValueError as e:
+        p.error(str(e))
+    return args
+
+
+def _stop_at(args: argparse.Namespace) -> float | None:
+    """--for / --until -> chwila końca (time.time()) albo None."""
+    if args.run_for:
+        return time.time() + timer.parse_duration(args.run_for)
+    if args.until:
+        return timer.next_clock_time(args.until, datetime.now()).timestamp()
+    return None
 
 
 def make_sink(args: argparse.Namespace, stack: ExitStack) -> MouseSink:
@@ -88,7 +109,8 @@ def main(argv: list[str] | None = None) -> int:
             sink = make_sink(args, stack)
             watcher = settings.SettingsWatcher(args.settings, overrides={
                 "interval": args.interval, "variance": args.variance,
-                "size": args.size, "speed": args.speed, "pattern": args.pattern})
+                "size": args.size, "speed": args.speed, "pattern": args.pattern,
+                "stop_at": args.stop_at})
             jiggler = Jiggler(sink, watcher)
 
             # Ctrl+C i `systemctl stop` kończą pętlę łagodnie, a ExitStack sprząta

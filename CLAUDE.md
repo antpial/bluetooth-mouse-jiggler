@@ -33,10 +33,14 @@ Kolejność warstw (drzewo plików: README.md, sekcja „Budowa projektu”):
   łamane, które `_trace()` zamienia na kroki wyłącznie poziome i pionowe po `STEP_PX`.
   Nowy kształt: funkcja z punktami, wpis w `PATTERNS`, `LABELS` i `TRACED`.
   Kafelek w okienku i testy pojawią się same.
-- `settings.py`: interval, variance, size, speed. Plik `/etc/jiggler/settings.json`
+- `settings.py`: interval, variance, size, speed, pattern, stop_at. Plik `/etc/jiggler/settings.json`
   zapisuje okienko, a `SettingsWatcher` w usłudze czyta go w locie (mtime co 1 s).
   Plik jest zapisywalny dla grupy sudo, więc root tylko przycina z niego liczby do `LIMITS`.
 - `jiggler.py`: pętla; prędkość = `STEP_PX / przerwa między krokami`.
+- `timer.py`: limit czasu (`--for`, `--until`, karta „Czas działania”). Limit to `stop_at`
+  (time.time()) w ustawieniach. Pilnuje go usługa, nie okienko: po czasie kończy się z kodem 0,
+  więc `Restart=on-failure` jej nie wznawia. `stop_at` sprzed startu usługi jest ignorowany,
+  a ręczne „Wyłącz” i zamknięcie okna go kasują.
 - `sinks.py`: `BluetoothSink` albo `LogSink` (dry-run).
 - `bluetooth/`: `BluetoothMouse` składa trzy moduły:
   - `hidp.py`: własne gniazda L2CAP 0x11/0x13, kanał control, ponowne łączenie, wątek `bt-hid`,

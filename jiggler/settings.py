@@ -32,6 +32,7 @@ class Settings:
     size: int = 40          # wielkość ruchu: bok kwadratu [px]
     speed: float = 200.0    # prędkość kursora [px/s]
     pattern: str = "square"  # kształt ruchu: klucz z patterns.PATTERNS
+    stop_at: float | None = None  # kiedy się wyłączyć (time.time()); None = bez limitu
 
     @property
     def jitter(self) -> float:
@@ -40,7 +41,10 @@ class Settings:
 
     def clamped(self) -> "Settings":
         """Kopia z liczbami przyciętymi do LIMITS i znanym kształtem."""
-        values = {"pattern": self.pattern if self.pattern in PATTERNS else Settings.pattern}
+        values = {
+            "pattern": self.pattern if self.pattern in PATTERNS else Settings.pattern,
+            "stop_at": float(self.stop_at) if self.stop_at and self.stop_at > 0 else None,
+        }
         for f in fields(self):
             if f.name not in LIMITS:
                 continue
@@ -81,6 +85,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         if f.name in LIMITS and isinstance(value, (int, float)) and not isinstance(value, bool):
             known[f.name] = value
         elif f.name == "pattern" and value in PATTERNS:
+            known[f.name] = value
+        elif f.name == "stop_at" and isinstance(value, (int, float)) and not isinstance(value, bool):
             known[f.name] = value
     return replace(Settings(), **known).clamped()
 

@@ -47,6 +47,8 @@ mysz jak każdą inną. Całą pracę wykonuje laptop z Linuksem (**master**).
   nie przesuwa kursora z czasem.
 - **Regulowany rytm:** częstotliwość (od 5 s do 10 min), losowość przerw,
   wielkość ruchu i prędkość. Zmiany działają od razu, bez zrywania połączenia.
+- **Czas działania:** na 30 min, 1 h, 2 h, 4 h albo do wybranej godziny.
+  Potem jiggler sam się wyłącza, nawet przy zamkniętym okienku.
 - **Okienko** w spokojnym, leśnym stylu. Zawiera włączanie i wyłączanie,
   parowanie nowych urządzeń, listę sparowanych urządzeń i log na żywo.
   W stopce czeka jamnik 🐕, którego warto kliknąć.
@@ -130,6 +132,10 @@ w katalogu `/opt/jiggler`.
 3. Po połączeniu master sam wyłącza widoczność i zapamiętuje slave'a.
    Od tej pory wystarczy **Włącz**.
 
+W karcie „Czas działania” wybierz, na jak długo albo do której godziny
+jiggler ma działać. Wybór od razu go włącza, a po czasie sam się wyłączy.
+Ręczne **Wyłącz** kasuje limit.
+
 Kształt i rytm ruchu zmienisz w karcie „Rytm ruchu”. Lista sparowanych
 urządzeń i log są pod „Szczegóły”. **Zamknięcie okna wyłącza jigglera**,
 a zminimalizowanie nie.
@@ -148,6 +154,7 @@ Program można też uruchomić bezpośrednio, bez usług:
 sudo python3 -m jiggler --pair                 # parowanie
 sudo python3 -m jiggler                        # ostatni zapamiętany slave
 sudo python3 -m jiggler -p heart -s 80 -i 60   # serce 80 px co minutę
+sudo python3 -m jiggler --until 17:30          # do 17:30, potem koniec
 python3 -m jiggler --dry-run -i 5 -j 0         # bez Bluetootha i roota: ruchy w logu
 ```
 
@@ -158,6 +165,8 @@ python3 -m jiggler --dry-run -i 5 -j 0         # bez Bluetootha i roota: ruchy w
 | `-j`, `--variance` | losowe odchylenie przerwy [%] | 30 |
 | `-s`, `--size` | wielkość ruchu [px] | 40 |
 | `--speed` | prędkość kursora [px/s] | 200 |
+| `--for CZAS` | działaj przez podany czas: `90m`, `2h`, `1h30m` (sama liczba = minuty) | bez limitu |
+| `--until GODZINA` | działaj do podanej godziny, np. `17:30` (jutro, jeśli już minęła) | bez limitu |
 | `--pair` | tryb parowania (master widoczny dla nowych urządzeń) | |
 | `--bt-host ADRES` | z którym slave'em się łączyć | ostatni zapamiętany |
 | `--block-lid` | nie usypiaj mastera także po zamknięciu klapy | |
@@ -236,6 +245,7 @@ jiggler/
 ├── patterns.py       kształty ruchu → równe kroki osiowe
 ├── settings.py       ustawienia wspólne dla okienka i usługi, odczyt w locie
 ├── jiggler.py        pętla: przerwa z losowym odchyleniem, potem kształt
+├── timer.py          czas działania: „na 2 h” albo „do 17:30”
 ├── sinks.py          dokąd trafia ruch: Bluetooth albo log (--dry-run)
 ├── power.py          blokada usypiania mastera
 ├── state.py          zapamiętany adres slave'a

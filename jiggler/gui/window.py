@@ -1,7 +1,11 @@
-"""Układ okna: status, jeden główny przycisk, ustawienia ruchu, rozwijane szczegóły.
+"""Układ okna: status, jeden główny przycisk, czas działania, ustawienia ruchu, szczegóły.
 
 Zasada "łatwiej": na wierzchu tylko to, czego używa się codziennie. Lista
 urządzeń i log są schowane pod "Szczegóły".
+
+Czas działania okienko tylko zapisuje (stop_at w ustawieniach), a pilnuje go
+sama usługa: jiggler wyłączy się o czasie także przy zamkniętym okienku.
+Ręczne "Wyłącz" kasuje limit, żeby nie wisiał nad następnym włączeniem.
 """
 
 import queue
@@ -11,7 +15,9 @@ import tkinter as tk
 from dataclasses import replace
 from tkinter import messagebox
 
-from .. import patterns, settings, state
+from datetime import datetime
+
+from .. import patterns, settings, state, timer
 from ..bluetooth.sdp import DEVICE_NAME
 from . import theme
 from .dachshund import Dachshund
@@ -26,6 +32,9 @@ DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
 CLOSE_TIMEOUT_S = 15  # tyle najwyżej czekamy na zatrzymanie usług przy zamykaniu okna
 SCREEN_MARGIN = 110  # miejsce na panele pulpitu i ramkę okna: okno nie wystaje poza ekran
+
+# (napis na przycisku, czas w sekundach); None = bez limitu
+TIME_PRESETS = [("Bez limitu", None), ("30 min", 1800), ("1 h", 3600), ("2 h", 7200), ("4 h", 14400)]
 
 # (pole Settings, etykieta, skala logarytmiczna, zaokrąglanie, opis wartości)
 SLIDERS = [
@@ -98,9 +107,11 @@ class JigglerWindow:
                                        fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=40)
         self._btn_pair.pack(fill="x")
 
+        self._build_time_card(page)
+
         # ustawienia
         card = RoundedCard(page)
-        card.pack(fill="x", pady=16)
+        card.pack(fill="x", pady=(0, 16))
         head = tk.Frame(card.body, bg=theme.PAPER)
         head.pack(fill="x", pady=(0, 6))
         tk.Label(head, text="Rytm ruchu", font=f.status, fg=theme.INK, bg=theme.PAPER).pack(side="left")
@@ -136,6 +147,36 @@ class JigglerWindow:
         tk.Label(footer, text="Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie).",
                  font=f.small, fg=theme.MUTED, bg=theme.LINEN,
                  justify="left").pack(side="left", anchor="s", pady=(0, 6))
+
+    def _build_time_card(self, page: tk.Frame) -> None:
+        f = self._fonts
+        card = RoundedCard(page)
+        card.pack(fill="x", pady=16)
+        tk.Label(card.body, text="Czas działania", font=f.status, fg=theme.INK, bg=theme.PAPER,
+                 anchor="w").pack(fill="x", pady=(0, 8))
+        chips = tk.Frame(card.body, bg=theme.PAPER)
+        chips.pack(fill="x")
+        for text, seconds in TIME_PRESETS:
+            RoundedButton(chips, text, lambda s=seconds: self._set_limit_for(s), f.small,
+                          fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=32,
+                          width=f.small.measure(text) + 26).pack(side="left", padx=(0, 6))
+
+        row = tk.Frame(card.body, bg=theme.PAPER)
+        row.pack(fill="x", pady=(10, 0))
+        tk.Label(row, text="Do godziny", font=f.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        self._until_entry = tk.Entry(row, width=6, font=f.body, bg=theme.LINEN, fg=theme.INK,
+                                     relief="flat", highlightthickness=1, highlightcolor=theme.MOSS,
+                                     highlightbackground=theme.SAND, insertbackground=theme.INK,
+                                     justify="center")
+        self._until_entry.pack(side="left", padx=10, ipady=4)
+        self._until_entry.insert(0, "17:00")
+        self._until_entry.bind("<Return>", lambda e: self._set_limit_until())
+        RoundedButton(row, "Ustaw", self._set_limit_until, f.small, height=32).pack(side="left")
+
+        self._limit_note = tk.Label(card.body, font=f.small, fg=theme.MUTED, bg=theme.PAPER,
+                                    anchor="w", justify="left")
+        self._limit_note.pack(fill="x", pady=(8, 0))
+        self._limit_error: str | None = None
 
     def _add_slider(self, parent, name, label, log, rounder, describe) -> None:
         row = tk.Frame(parent, bg=theme.PAPER)
@@ -221,6 +262,7 @@ class JigglerWindow:
         states = ServiceControl.states() if self._installed else {}
         self._running = any(is_running(s) for s in states.values())
         self._show_status(states)
+        self._show_limit()
         self._show_devices()
         self._root.after(POLL_MS, self._poll)
 
@@ -244,6 +286,23 @@ class JigglerWindow:
             self._btn_main.configure_look(text="Włącz", fill=theme.MOSS, hover=theme.MOSS_DARK)
         self._btn_main.set_enabled(ready)
         self._btn_pair.set_enabled(ready and not is_running(states.get(UNIT_PAIR, "")))
+
+    def _active_limit(self) -> float | None:
+        stop_at = self._settings.stop_at
+        return stop_at if stop_at and stop_at > time.time() else None
+
+    def _show_limit(self) -> None:
+        if self._limit_error:
+            self._limit_note.config(text=self._limit_error, fg=theme.TONES["error"])
+            return
+        stop_at = self._active_limit()
+        if stop_at is None:
+            text, color = "Bez limitu: działa, dopóki go nie wyłączysz.", theme.MUTED
+        else:
+            when = timer.format_stop_at(stop_at, time.time())
+            text = f"Wyłączy się {when}." if self._running else f"Po włączeniu wyłączy się {when}."
+            color = theme.MOSS
+        self._limit_note.config(text=text, fg=color)
 
     def _watch_devices(self) -> None:
         """Wątek: co kilka sekund odświeża listę sparowanych (bluetoothctl bywa wolny)."""
@@ -288,6 +347,7 @@ class JigglerWindow:
 
     def _toggle(self) -> None:
         if self._running:
+            self._clear_limit()
             self._systemctl("stop", *UNITS)
         else:
             self._systemctl("start", UNIT_RUN)
@@ -308,6 +368,38 @@ class JigglerWindow:
 
         threading.Thread(target=worker, daemon=True).start()
 
+    def _set_limit_for(self, seconds: float | None) -> None:
+        self._apply_limit(time.time() + seconds if seconds else None)
+
+    def _set_limit_until(self) -> None:
+        try:
+            end = timer.next_clock_time(self._until_entry.get(), datetime.now())
+        except ValueError as error:
+            self._limit_error = str(error)
+            self._show_limit()
+            return
+        self._apply_limit(end.timestamp())
+
+    def _apply_limit(self, stop_at: float | None) -> None:
+        """Zapis od razu (bez zwłoki suwaków); wybór czasu włącza też jigglera."""
+        self._limit_error = None
+        self._settings = replace(self._settings, stop_at=stop_at)
+        self._save_now()
+        self._show_limit()
+        if stop_at and self._installed and not self._running and not self._busy:
+            self._systemctl("start", UNIT_RUN)
+
+    def _clear_limit(self) -> None:
+        self._limit_error = None
+        if self._settings.stop_at is not None:
+            self._settings = replace(self._settings, stop_at=None)
+            self._save_now()
+
+    def _save_now(self) -> None:
+        if self._save_job:
+            self._root.after_cancel(self._save_job)
+        self._save_settings()
+
     def _schedule_save(self) -> None:
         if self._save_job:
             self._root.after_cancel(self._save_job)
@@ -326,7 +418,7 @@ class JigglerWindow:
             fg=theme.MUTED, text="Zmiany działają od razu."))
 
     def _reset_settings(self) -> None:
-        self._settings = settings.Settings()
+        self._settings = settings.Settings(stop_at=self._settings.stop_at)  # limit to nie "rytm"
         self._shape_picker.set(self._settings.pattern)
         for name, (slider, label) in self._sliders.items():
             value = getattr(self._settings, name)
@@ -367,6 +459,7 @@ class JigglerWindow:
         if not self._installed:
             self._destroy()
             return
+        self._clear_limit()
         self._show_status({})
         done = threading.Event()
 
