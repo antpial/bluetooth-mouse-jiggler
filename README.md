@@ -1,140 +1,277 @@
-# Mouse Jiggler (master → slave, Bluetooth)
+<h1 align="center">🌿 Jiggler</h1>
 
-Master udaje przed slave'em **zwykłą mysz Bluetooth** i co jakiś czas
-porusza kursorem: domyślnie rysuje nim kwadrat 40×40 px i wraca na miejsce. Slave paruje się z masterem jak z każdą myszą BT. Nie potrzebuje
-żadnego oprogramowania, sterowników ani uprawnień: widzi po prostu mysz.
+<p align="center">
+  <b>Laptop z Linuksem udaje mysz Bluetooth i spokojnie porusza kursorem na drugim komputerze,<br>
+  żeby ten nie uśpił się, nie wygasił ekranu i nie pokazywał statusu „nieobecny”.</b>
+</p>
 
+<p align="center">
+  <img alt="Python 3.10+" src="https://img.shields.io/badge/python-3.10%2B-5e7d47">
+  <img alt="Linux" src="https://img.shields.io/badge/master-Linux%20%2B%20BlueZ-7a5c45">
+  <img alt="Slave" src="https://img.shields.io/badge/slave-Windows%20%7C%20macOS%20%7C%20Linux-6c9fb5">
+  <img alt="Bez zależności" src="https://img.shields.io/badge/zale%C5%BCno%C5%9Bci-tylko%20systemowe-a8a194">
+</p>
+
+<p align="center">
+  <img src="docs/screenshot.png" alt="Okno aplikacji Jiggler: status połączenia, wybór kształtu i suwaki rytmu ruchu" width="380">
+</p>
+
+Komputer docelowy (**slave**) widzi zwykłą mysz Bluetooth o nazwie
+„Wireless Optical Mouse”. Nie trzeba na nim niczego instalować, nie są
+potrzebne sterowniki ani uprawnienia administratora: wystarczy sparować
+mysz jak każdą inną. Całą pracę wykonuje laptop z Linuksem (**master**).
+
+## Spis treści
+
+- [Funkcje](#funkcje)
+- [Jak to działa](#jak-to-działa)
+- [Wymagania](#wymagania)
+- [Instalacja](#instalacja)
+- [Użycie](#użycie)
+- [Uśpienie mastera](#uśpienie-mastera)
+- [Bezpieczeństwo](#bezpieczeństwo)
+- [Rozwiązywanie problemów](#rozwiązywanie-problemów)
+- [Budowa projektu](#budowa-projektu)
+- [Rozwój](#rozwój)
+
+## Funkcje
+
+- **Prawdziwa mysz Bluetooth.** Master przedstawia się jako urządzenie HID
+  z własnym rekordem SDP i klasą „mysz”, więc slave nie potrzebuje żadnego oprogramowania.
+- **Kształty ruchu:** kwadrat, koło, serce, gwiazda, ósemka, siusiak,
+  niewidoczne drgnięcie o 1 px i losowe błądzenie.
+- **Kursor zawsze wraca na miejsce.** Kształty są rysowane wyłącznie równymi
+  krokami poziomymi i pionowymi, więc przyspieszenie wskaźnika na slave'ie
+  nie przesuwa kursora z czasem.
+- **Regulowany rytm:** częstotliwość (od 5 s do 10 min), losowość przerw,
+  wielkość ruchu i prędkość. Zmiany działają od razu, bez zrywania połączenia.
+- **Okienko** w spokojnym, leśnym stylu. Zawiera włączanie i wyłączanie,
+  parowanie nowych urządzeń, listę sparowanych urządzeń i log na żywo.
+  W stopce czeka jamnik 🐕, którego warto kliknąć.
+- **Samo się łączy.** Master pamięta slave'a i po jego uśpieniu albo
+  oddaleniu się wznawia połączenie.
+- **Master nie zaśnie** z powodu bezczynności, ale ekran może się wygaszać.
+- **Tryb `--dry-run`** do testów bez Bluetootha i bez roota.
+
+## Jak to działa
+
+```mermaid
+flowchart LR
+    subgraph master ["Master (Linux)"]
+        gui["Okienko<br/>(użytkownik)"] -- "systemctl + polkit" --> svc["Usługa jiggler<br/>(root)"]
+        gui -- "/etc/jiggler/settings.json" --> svc
+        svc -- "D-Bus: SDP, adapter, agent" --> bluez["bluetoothd"]
+        svc -- "L2CAP 0x11 / 0x13 (HIDP)" --> radio(("Bluetooth"))
+    end
+    radio -- "raporty myszy" --> slave["Slave<br/>widzi „Wireless Optical Mouse”"]
 ```
-┌──────────────────── MASTER (Linux) ────────────────────┐           ┌──── SLAVE ────┐
-│ Jiggler ─► BluetoothSink ─► BluetoothHidLink           │           │ "Jiggler      │
-│                             (L2CAP 0x11 / 0x13, HIDP)  │ ~~radio~► │  Mouse"       │
-│ BluezSession (D-Bus: rekord SDP, adapter, agent)       │           │ kursor drga   │
-│ SleepInhibitor (logind: nie usypiaj)                   │           └───────────────┘
-└────────────────────────────────────────────────────────┘
-```
+
+1. Usługa rejestruje w BlueZ **rekord SDP** urządzenia HID z deskryptorem
+   zwykłej myszy i ustawia klasę adaptera na „urządzenie wskazujące”.
+2. Sama obsługuje oba kanały **L2CAP** protokołu HIDP: control i interrupt.
+   Odpowiada na zapytania hosta i wysyła 4-bajtowe raporty ruchu.
+3. Mysz Bluetooth sama inicjuje połączenie, dlatego master pamięta adres
+   slave'a i ponawia połączenie co 10 s.
+4. Okienko działa jako zwykły użytkownik. Usługą steruje przez `systemctl`,
+   a rytm ruchu przekazuje przez plik ustawień, który usługa śledzi w locie.
 
 ## Wymagania
 
-* Master: Linux z BlueZ (bluetoothd), systemd, `python3-dbus`, `python3-gi`, `python3-tk`.
-* Slave: dowolny system z Bluetoothem (Windows, macOS, Linux).
-
-## Instalacja i aplikacja okienkowa
+| | |
+|---|---|
+| **Master** | Linux z systemd i BlueZ 5 (testowane na Ubuntu 24.04, BlueZ 5.72), adapter Bluetooth Classic |
+| **Pakiety** | `python3` (3.10+), `python3-dbus`, `python3-gi`, `python3-tk`, `bluez` (z `hciconfig`) |
+| **Slave** | Dowolny system z Bluetoothem: Windows, macOS, Linux |
 
 ```bash
-sudo ./install.sh      # jednorazowo; po zmianach w kodzie uruchom ponownie
+sudo apt install python3-dbus python3-gi python3-tk bluez
+```
+
+> [!IMPORTANT]
+> Instalator wyłącza w bluetoothd wtyczkę `input`, bo zajmuje kanały HID,
+> na których musi nasłuchiwać jiggler. **Dopóki jiggler jest zainstalowany,
+> do mastera nie podłączysz własnej myszy ani klawiatury Bluetooth.**
+> `sudo ./uninstall.sh` przywraca zwykłe działanie.
+
+## Instalacja
+
+```bash
+git clone <adres-tego-repozytorium> jiggler
+cd jiggler
+sudo ./install.sh
 ```
 
 Instalator:
-* kopiuje kod do `/opt/jiggler` (właściciel root: usługa działa jako root,
-  więc jej kodu nie może zmieniać zwykły użytkownik),
-* instaluje usługi [jiggler.service](systemd/jiggler.service) (praca) i
-  [jiggler-pair.service](systemd/jiggler-pair.service) (parowanie),
-* wyłącza wtyczkę `input` demona bluetoothd ([drop-in](systemd/bluetooth-noinput.conf)),
-  bo zajmuje kanały, na których mysz musi nasłuchiwać. Skutek uboczny: do mastera
-  nie podłączysz wtedy własnej myszy ani klawiatury BT,
-* dodaje [regułę polkit](polkit/50-jiggler.rules): członkowie grupy `sudo`
-  włączają i wyłączają te dwie usługi bez hasła,
-* dodaje skrót „Jiggler” do menu aplikacji.
 
-Odinstalowanie wszystkiego: `sudo ./uninstall.sh`.
+- kopiuje kod do `/opt/jiggler`, którego właścicielem jest root. Usługa działa
+  jako root, więc jej kodu nie może zmieniać zwykły użytkownik,
+- instaluje usługi `jiggler.service` (praca) i `jiggler-pair.service` (parowanie),
+- wyłącza wtyczkę `input` w bluetoothd,
+- dodaje regułę polkit: członkowie grupy `sudo` włączają i wyłączają te dwie
+  usługi bez podawania hasła,
+- tworzy `/etc/jiggler/settings.json`, zapisywalny dla grupy `sudo`,
+- dodaje „Jiggler” do menu aplikacji.
 
-Aplikacja ([jiggler/gui/](jiggler/gui/), Tkinter) działa bez roota. Na wierzchu:
-status połączenia, przycisk **Włącz / Wyłącz**, **Sparuj nowe urządzenie** i
-**Rytm ruchu**: wybór kształtu (kwadrat, koło, serce, gwiazda, ósemka, siusiak,
-niewidoczne drgnięcie, losowe błądzenie) oraz suwaki częstotliwości, losowości
-przerw, wielkości ruchu i prędkości.
-Pod „Szczegółami” są lista sparowanych urządzeń z przyciskiem
-**Zapomnij wybrane** i log na żywo. Zamknięcie okna wyłącza jigglera,
+Po zmianach w kodzie uruchom `sudo ./install.sh` ponownie. Wszystko usuniesz
+poleceniem `sudo ./uninstall.sh`.
+
+## Użycie
+
+### Okienko
+
+Uruchom **Jiggler** z menu aplikacji albo poleceniem `python3 -m jiggler.gui`
+w katalogu `/opt/jiggler`.
+
+1. Kliknij **Sparuj nowe urządzenie**.
+2. Na slave'ie otwórz ustawienia Bluetooth, wybierz „Dodaj urządzenie”
+   i kliknij **Wireless Optical Mouse**.
+3. Po połączeniu master sam wyłącza widoczność i zapamiętuje slave'a.
+   Od tej pory wystarczy **Włącz**.
+
+Kształt i rytm ruchu zmienisz w karcie „Rytm ruchu”. Lista sparowanych
+urządzeń i log są pod „Szczegóły”. **Zamknięcie okna wyłącza jigglera**,
 a zminimalizowanie nie.
 
-Suwaki zapisują [ustawienia](jiggler/settings.py) do `/etc/jiggler/settings.json`
-(zapis dla grupy `sudo`). Działający jiggler sprawdza ten plik co sekundę i zmienia
-rytm w locie, bez restartu i bez zrywania połączenia. Opcje `-p`, `-i`, `-j`, `-s` i `--speed`
-w linii poleceń mają pierwszeństwo przed plikiem. Parowanie kończy się samo po pierwszym połączeniu, a adres
-slave'a zostaje zapamiętany w `/var/lib/jiggler/host`, więc potem wystarczy „Włącz”.
-
-## Uruchomienie z terminala
+### Terminal
 
 ```bash
-sudo systemctl start jiggler          # to samo co „Włącz” w okienku
+sudo systemctl start jiggler          # to samo co „Włącz”
 sudo systemctl start jiggler-pair     # to samo co „Sparuj”
 journalctl -u jiggler -u jiggler-pair -f
-
-# bez usług, prosto z katalogu projektu
-sudo python3 -m jiggler --pair                    # parowanie
-sudo python3 -m jiggler                           # ostatni zapamiętany slave
-sudo python3 -m jiggler --bt-host AA:BB:CC:DD:EE:FF -p nudge -v   # niewidoczny ruch 1 px
-sudo python3 -m jiggler --block-lid               # także po zamknięciu klapy
-
-# test bez sprzętu i bez roota: ruchy trafiają tylko do logu
-python3 -m jiggler --dry-run --interval 5 --variance 0
-
-# testy jednostkowe
-python3 -m unittest -v
 ```
 
-Wszystkie opcje: `python3 -m jiggler --help`.
+Program można też uruchomić bezpośrednio, bez usług:
 
-**Bezpieczeństwo:** parowanie jest akceptowane tylko z `--pair`. Gniazda
-wymagają sparowanego i szyfrowanego połączenia, a agent zezwala wyłącznie na
-usługę HID. Gdy slave się uśpi albo oddali, master co 10 s próbuje połączyć
-się ponownie.
+```bash
+sudo python3 -m jiggler --pair                 # parowanie
+sudo python3 -m jiggler                        # ostatni zapamiętany slave
+sudo python3 -m jiggler -p heart -s 80 -i 60   # serce 80 px co minutę
+python3 -m jiggler --dry-run -i 5 -j 0         # bez Bluetootha i roota: ruchy w logu
+```
 
-## Gdy coś nie działa
+| Opcja | Znaczenie | Domyślnie |
+|---|---|---|
+| `-p`, `--pattern` | kształt: `square`, `circle`, `heart`, `star`, `infinity`, `penis`, `nudge`, `wander` | `square` |
+| `-i`, `--interval` | średnia przerwa między ruchami [s] | 30 |
+| `-j`, `--variance` | losowe odchylenie przerwy [%] | 30 |
+| `-s`, `--size` | wielkość ruchu [px] | 40 |
+| `--speed` | prędkość kursora [px/s] | 200 |
+| `--pair` | tryb parowania (master widoczny dla nowych urządzeń) | |
+| `--bt-host ADRES` | z którym slave'em się łączyć | ostatni zapamiętany |
+| `--block-lid` | nie usypiaj mastera także po zamknięciu klapy | |
+| `--dry-run` | bez sprzętu: tylko loguj ruchy | |
 
-* **Slave: „nie można nawiązać połączenia” po ponownym parowaniu.** Slave
-  usunął parowanie, a master nadal pamięta stary klucz. Usuń go na masterze:
-  `bluetoothctl remove <adres slave'a>` i sparuj od nowa.
-* **„Kanał L2CAP 0x11 jest zajęty”.** Drop-in `bluetooth-noinput.conf` nie jest
-  zainstalowany albo bluetoothd nie został zrestartowany (`sudo ./install.sh` robi oba).
-* **Skrót na pulpicie się nie uruchamia.** Kliknij go prawym przyciskiem i wybierz
-  „Zezwól na uruchamianie” (GNOME wymaga tego dla każdego nowego skrótu).
-* Cały ruch radiowy podejrzysz przez `sudo btmon`.
+Opcje ruchu podane w terminalu mają pierwszeństwo przed ustawieniami z okienka.
+Pełna lista: `python3 -m jiggler --help`.
 
-## Standby mastera
+## Uśpienie mastera
 
-Uśpiony komputer (suspend) nie wykonuje żadnego kodu, a jego Bluetooth milknie,
-więc **nie da się ruszać myszą w trakcie standby**. Program rozwiązuje
-to od drugiej strony: master w ogóle nie zaśnie z bezczynności.
+Uśpiony komputer nie wykonuje kodu, a jego Bluetooth milknie, więc w trakcie
+uśpienia nie da się ruszać myszą. Dlatego jiggler w ogóle nie dopuszcza do
+uśpienia mastera z powodu bezczynności:
 
-* `SleepInhibitor` ([jiggler/power.py](jiggler/power.py)) trzyma blokadę
-  systemd-logind `sleep:idle`. GNOME, KDE i logind respektują ją i nie usypiają
-  systemu. Ekran nadal może się wygasić i zablokować, co nie przeszkadza Bluetoothowi.
-* `--block-lid` dokłada `handle-lid-switch`: zamknięcie klapy też nie usypia.
-* Blokadę trzyma proces potomny. Gdy jiggler kończy działanie (także przez
-  awarię), logind sam ją zdejmuje.
-* Wymuszone uśpienie (`systemctl suspend -i`, rozładowana bateria) nadal
-  zadziała. Po wybudzeniu master sam połączy się ponownie ze slave'em.
+- trzyma blokadę systemd-logind `sleep:idle`, którą respektują GNOME, KDE i logind;
+  ekran nadal może się wygasić i zablokować,
+- z `--block-lid` blokuje też usypianie po zamknięciu klapy,
+- blokada znika razem z procesem, także po awarii.
 
-## Mapa kodu (kolejność do czytania)
+Wymuszone uśpienie (`systemctl suspend -i`, rozładowana bateria) nadal zadziała.
+Po wybudzeniu master sam połączy się ponownie ze slave'em.
 
-| Plik | Odpowiada za |
-|------|--------------|
-| [jiggler/hid.py](jiggler/hid.py) | Jak wygląda „mysz” dla slave'a: deskryptor raportu HID i 4-bajtowy raport |
-| [jiggler/patterns.py](jiggler/patterns.py) | Kształty ruchu: łamane zamieniane na równe kroki osiowe, zawsze z powrotem do punktu startu |
-| [jiggler/bluetooth/sdp.py](jiggler/bluetooth/sdp.py) | Rekord SDP: „wizytówka” myszy BT z deskryptorem HID |
-| [jiggler/bluetooth/hidp.py](jiggler/bluetooth/hidp.py) | Protokół HIDP na gniazdach L2CAP: połączenie, kanał control, ponowne łączenie |
-| [jiggler/bluetooth/bluez.py](jiggler/bluetooth/bluez.py) | D-Bus do bluetoothd: adapter, agent parowania, rejestracja SDP |
-| [jiggler/bluetooth/\_\_init\_\_.py](jiggler/bluetooth/__init__.py) | `BluetoothMouse`: składa powyższe w jeden context manager |
-| [jiggler/sinks.py](jiggler/sinks.py) | Dokąd trafia ruch: Bluetooth albo log (dry-run) |
-| [jiggler/settings.py](jiggler/settings.py) | Ustawienia ruchu: plik wspólny dla okienka i usługi, walidacja, odczyt w locie |
-| [jiggler/state.py](jiggler/state.py) | Zapamiętany adres slave'a (`/var/lib/jiggler/host`) |
-| [jiggler/power.py](jiggler/power.py) | Blokada usypiania mastera |
-| [jiggler/jiggler.py](jiggler/jiggler.py) | Pętla: przerwa z losowym odchyleniem, potem wzorzec |
-| [jiggler/\_\_main\_\_.py](jiggler/__main__.py) | CLI i złożenie wszystkiego w `ExitStack` (sprzątanie w odwrotnej kolejności) |
-| [jiggler/gui/](jiggler/gui/) | Okienko: `model` (stan, bez Tk), `system` (systemctl, bluetoothctl, journalctl), `theme` (leśna paleta), `widgets` (karty, suwaki, kamyk statusu, gałązka na Canvas), `window` (układ) |
-| [install.sh](install.sh), [systemd/](systemd/), [polkit/](polkit/), [desktop/](desktop/) | Instalacja: usługi, bluetoothd, uprawnienia, skrót |
-| [tests/](tests/) | Testy raportów, wzorców, pętli, kanału control HIDP, rekordu SDP i stanu okienka |
+## Bezpieczeństwo
+
+- Nowe parowania są akceptowane **tylko w trybie parowania**, który wyłącza się
+  sam po pierwszym połączeniu.
+- Kanały HID wymagają sparowanego i szyfrowanego połączenia.
+- Agent parowania zezwala sparowanym urządzeniom wyłącznie na usługę HID.
+  Odrzuca np. próby połączenia jak ze słuchawkami.
+- Plik ustawień jest zapisywalny dla grupy `sudo`, więc usługa traktuje go
+  jak niezaufane dane: czyta wyłącznie liczby i nazwę kształtu, przycinając je
+  do bezpiecznych zakresów.
+- Reguła polkit obejmuje tylko `start`, `stop` i `restart` dwóch usług jigglera,
+  wyłącznie dla zalogowanych lokalnie członków grupy `sudo`.
+
+## Rozwiązywanie problemów
+
+<details>
+<summary><b>Slave: „Nie można nawiązać połączenia”</b></summary>
+
+- **Po ponownym parowaniu:** slave usunął parowanie, a master nadal pamięta
+  stary klucz. W okienku pod „Szczegóły” zaznacz urządzenie i kliknij
+  **Zapomnij wybrane** (albo `bluetoothctl remove <adres>`), potem sparuj od nowa.
+- **Przy klikaniu „Połącz” na slave'ie:** nie trzeba tego robić. Połączenie
+  inicjuje mysz, więc master sam połączy się w ciągu około 10 s od włączenia.
+</details>
+
+<details>
+<summary><b>„Kanał L2CAP 0x11 jest zajęty”</b></summary>
+
+Działa już inny jiggler albo bluetoothd ma włączoną wtyczkę `input`.
+`sudo ./install.sh` instaluje odpowiednią konfigurację i restartuje bluetoothd.
+</details>
+
+<details>
+<summary><b>Kursor nie wraca dokładnie na miejsce</b></summary>
+
+Wbudowane kształty są odporne na przyspieszenie wskaźnika. Jeśli dopisujesz
+własny wzorzec, ruch „tam” i „z powrotem” musi składać się z kroków o tej
+samej długości (patrz `jiggler/patterns.py`).
+</details>
+
+<details>
+<summary><b>Skrót na pulpicie się nie uruchamia</b></summary>
+
+Kliknij go prawym przyciskiem i wybierz „Zezwól na uruchamianie”.
+</details>
+
+Cały ruch radiowy podejrzysz poleceniem `sudo btmon`.
+
+## Budowa projektu
+
+```
+jiggler/
+├── hid.py            deskryptor HID myszy i 4-bajtowy raport
+├── patterns.py       kształty ruchu → równe kroki osiowe
+├── settings.py       ustawienia wspólne dla okienka i usługi, odczyt w locie
+├── jiggler.py        pętla: przerwa z losowym odchyleniem, potem kształt
+├── sinks.py          dokąd trafia ruch: Bluetooth albo log (--dry-run)
+├── power.py          blokada usypiania mastera
+├── state.py          zapamiętany adres slave'a
+├── __main__.py       CLI, składa całość w ExitStack
+├── bluetooth/
+│   ├── sdp.py        rekord SDP: „wizytówka” myszy
+│   ├── hidp.py       gniazda L2CAP, kanał control, ponowne łączenie
+│   └── bluez.py      D-Bus: adapter, agent parowania, klasa urządzenia
+└── gui/
+    ├── model.py      stan z logów, formatowanie (bez Tk)
+    ├── system.py     systemctl, bluetoothctl, journalctl
+    ├── theme.py      leśna paleta i czcionki
+    ├── widgets.py    zaokrąglone karty, suwaki, kafelki kształtów
+    ├── dachshund.py  jamnik 🐕
+    └── window.py     układ okna
+install.sh, uninstall.sh   instalacja systemowa
+systemd/, polkit/, desktop/   usługi, uprawnienia, skrót
+tests/                testy (bez sprzętu)
+```
+
+Kod jest pisany tak, żeby dało się go czytać: każdy moduł zaczyna się
+opisem, **dlaczego** działa tak, jak działa. Komentarze i komunikaty są
+po polsku. Dobra kolejność czytania to kolejność z listy powyżej.
+
+## Rozwój
+
+```bash
+python3 -m unittest -v                  # testy: raporty HID, kształty, ustawienia, HIDP, SDP, okienko
+python3 -m jiggler --dry-run -i 5 -j 0  # pętla bez Bluetootha
+python3 -m jiggler.gui                  # okienko z katalogu projektu
+```
 
 Ciekawostki do własnej analizy:
 
-* `sudo btmon` na masterze pokaże cały ruch radiowy: zapytania SDP slave'a,
-  parowanie i raporty myszy.
-* Raport leci z nagłówkiem HIDP `a1` (dane, raport wejściowy), np.
-  `a1 00 ff 00 00` to „przesuń o 1 piksel w lewo”: bajt `0xff` to −1 w kodzie U2.
-* Na slave'ie (Linux) `sudo evtest` pokaże zdarzenia ruchu od „Wireless Optical Mouse”.
-* Kształt, wielkość i prędkość ruchu ustawisz w okienku albo opcjami `-p`, `-s` i `--speed`.
-  Nowy kształt to funkcja zwracająca punkty łamanej plus wpis w `PATTERNS` i `LABELS`
-  w [jiggler/patterns.py](jiggler/patterns.py).
-  Zakresy suwaków są w `LIMITS` w [jiggler/settings.py](jiggler/settings.py).
-* Nazwę urządzenia zmienisz w stałej `DEVICE_NAME` w [jiggler/bluetooth/sdp.py](jiggler/bluetooth/sdp.py).
+- `sudo btmon` pokazuje zapytania SDP slave'a, parowanie i raporty myszy.
+  Raport `a1 00 fc 00 00` to „przesuń o 4 piksele w lewo”: `a1` to nagłówek HIDP,
+  a `0xfc` to −4 w kodzie U2.
+- Na slave'ie z Linuksem `sudo evtest` pokaże zdarzenia od „Wireless Optical Mouse”.
+- Nowy kształt to funkcja zwracająca punkty łamanej oraz wpis w `PATTERNS`,
+  `LABELS` i `TRACED` w `jiggler/patterns.py`. Kafelek w okienku i testy
+  pojawią się same.

@@ -26,7 +26,7 @@ jigglera, btmon) podaj użytkownikowi do wykonania i poproś o wklejenie logu.
 
 ## Architektura
 
-Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu”):
+Kolejność warstw (drzewo plików: README.md, sekcja „Budowa projektu”):
 
 - `hid.py`: deskryptor raportu HID i 4-bajtowy raport myszy.
 - `patterns.py`: wzorce ruchu `(rng, size) -> [Move]`. Kształty (serce, gwiazda, …) to
