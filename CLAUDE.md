@@ -52,6 +52,7 @@ Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu�
   - `system`,
   - `theme`: leśna paleta (len, mech, kora, woda), trzymaj się jej przy zmianach wyglądu,
   - `widgets`: własne zaokrąglone widżety na Canvas,
+  - `dachshund`: jamnik w stopce; po kliknięciu podskakuje i pokazuje serduszko „ADA”,
   - `window`.
 
   Codzienne rzeczy są na wierzchu, a urządzenia i log pod „Szczegóły”.

@@ -15,5 +15,6 @@ Moduły (od logiki do wyglądu):
     theme.py    paleta i czcionki: motyw "las": mech, kora, len, woda
     widgets.py  własne widżety na Canvas: zaokrąglone karty i przyciski,
                 suwak-łodyga, kamyk statusu, nagłówek z gałązką
+    dachshund.py  jamnik w stopce (kliknij go)
     window.py   układ okna i reakcje na kliknięcia
 """

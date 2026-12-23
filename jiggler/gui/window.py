@@ -14,6 +14,7 @@ from tkinter import messagebox
 from .. import patterns, settings, state
 from ..bluetooth.sdp import DEVICE_NAME
 from . import theme
+from .dachshund import Dachshund
 from .model import (Device, Status, StatusTracker, compact_log_line, format_interval,
                     is_running, round_interval)
 from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, PairedDevices, ServiceControl
@@ -129,8 +130,12 @@ class JigglerWindow:
         self._details_open = False
         self._toggle_details(initial=True)
 
-        tk.Label(page, text="Zamknięcie okna wyłącza jigglera (zminimalizowanie nie).", font=f.small,
-                 fg=theme.MUTED, bg=theme.LINEN).pack(side="bottom", anchor="w", pady=(10, 12))
+        footer = tk.Frame(page, bg=theme.LINEN)
+        footer.pack(side="bottom", fill="x", pady=(4, 6))
+        Dachshund(footer, f).pack(side="right")
+        tk.Label(footer, text="Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie).",
+                 font=f.small, fg=theme.MUTED, bg=theme.LINEN,
+                 justify="left").pack(side="left", anchor="s", pady=(0, 6))
 
     def _add_slider(self, parent, name, label, log, rounder, describe) -> None:
         row = tk.Frame(parent, bg=theme.PAPER)

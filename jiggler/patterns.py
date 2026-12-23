@@ -44,7 +44,7 @@ def _circle_points() -> list[Point]:
     return _arc(0, 0, 1, 90, 450, 40)
 
 
-def _heart_points() -> list[Point]:
+def heart_points() -> list[Point]:
     """Klasyczna krzywa serca: x = 16 sin³t, y = 13 cos t - 5 cos 2t - 2 cos 3t - cos 4t."""
     points = []
     for i in range(49):
@@ -157,7 +157,7 @@ def wander(rng: random.Random, size: int) -> list[Move]:
 PATTERNS: dict[str, Pattern] = {
     "square": square,
     "circle": _shape(_circle_points),
-    "heart": _shape(_heart_points),
+    "heart": _shape(heart_points),
     "star": _shape(_star_points),
     "infinity": _shape(_infinity_points),
     "penis": _shape(_penis_points),
