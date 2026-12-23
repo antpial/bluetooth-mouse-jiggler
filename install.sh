@@ -1,0 +1,42 @@
+#!/usr/bin/env bash
+# Instalacja systemowa jigglera. Uruchom:  sudo ./install.sh
+# Po zmianach w kodzie uruchom ponownie, żeby zaktualizować /opt/jiggler.
+set -euo pipefail
+
+[[ $EUID -eq 0 ]] || { echo "Uruchom przez sudo: sudo ./install.sh" >&2; exit 1; }
+SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+PREFIX=/opt/jiggler
+DROPIN=/etc/systemd/system/bluetooth.service.d/bluetooth-noinput.conf
+
+echo "==> Kod programu -> $PREFIX (właściciel: root, tylko do odczytu)"
+# Usługa działa jako root, więc jej kod nie może leżeć w katalogu, który
+# zwykły użytkownik może zmienić (inaczej byłaby to furtka do roota).
+rm -rf "$PREFIX"
+install -d -m 755 "$PREFIX"
+cp -r "$SRC/jiggler" "$PREFIX/"
+find "$PREFIX" -name __pycache__ -prune -exec rm -rf {} +
+chown -R root:root "$PREFIX"
+chmod -R u=rwX,go=rX "$PREFIX"
+
+echo "==> Katalog stanu /var/lib/jiggler (zapamiętany adres slave'a)"
+install -d -m 755 /var/lib/jiggler
+
+echo "==> Usługi systemd, reguła polkit, skrót w menu aplikacji"
+install -m 644 "$SRC/systemd/jiggler.service" "$SRC/systemd/jiggler-pair.service" /etc/systemd/system/
+install -m 644 "$SRC/polkit/50-jiggler.rules" /etc/polkit-1/rules.d/
+install -m 644 "$SRC/desktop/jiggler.desktop" /usr/share/applications/
+
+bluetooth_changed=0
+if ! cmp -s "$SRC/systemd/bluetooth-noinput.conf" "$DROPIN"; then
+    echo "==> bluetoothd bez wtyczki input"
+    install -D -m 644 "$SRC/systemd/bluetooth-noinput.conf" "$DROPIN"
+    bluetooth_changed=1
+fi
+
+systemctl daemon-reload
+if (( bluetooth_changed )); then
+    systemctl restart bluetooth
+fi
+systemctl try-restart jiggler.service jiggler-pair.service
+
+echo "Gotowe. Uruchom aplikację 'Jiggler' z menu albo: python3 -m jiggler.gui (w $PREFIX)"

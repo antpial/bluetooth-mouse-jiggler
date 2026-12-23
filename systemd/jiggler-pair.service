@@ -1,0 +1,18 @@
+# Parowanie nowego slave'a. Po pierwszym połączeniu master sam przestaje być
+# widoczny i dalej działa jak zwykły jiggler. Wyklucza się z jiggler.service.
+
+[Unit]
+Description=Jiggler: parowanie nowego slave'a
+After=bluetooth.service
+Requires=bluetooth.service
+Conflicts=jiggler.service
+# Bez tej kolejności systemd startuje parowanie, zanim zatrzyma zwykłego
+# jigglera, i oba walczą o te same kanały L2CAP. Przy Conflicts= samo
+# After= wystarcza w obie strony: zatrzymanie zawsze idzie przed startem.
+After=jiggler.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/jiggler
+ExecStart=/usr/bin/python3 -m jiggler --pair
+StateDirectory=jiggler

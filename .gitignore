@@ -1,0 +1,19 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+
+# Logi i zrzuty do diagnostyki (np. sudo btmon > btmon.log)
+*.log
+*.btsnoop
+
+# Edytory i system
+.vscode/
+.idea/
+*.swp
+*~
+.DS_Store

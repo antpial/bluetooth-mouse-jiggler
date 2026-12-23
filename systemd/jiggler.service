@@ -1,0 +1,20 @@
+# Zwykła praca jigglera: łączy się z ostatnio sparowanym slave'em.
+# Instaluje go install.sh, a włącza i wyłącza okienko (python3 -m jiggler.gui)
+# albo ręcznie: sudo systemctl start|stop jiggler
+
+[Unit]
+Description=Jiggler: mysz Bluetooth dla slave'a
+After=bluetooth.service
+Requires=bluetooth.service
+Conflicts=jiggler-pair.service
+
+[Service]
+Type=simple
+WorkingDirectory=/opt/jiggler
+ExecStart=/usr/bin/python3 -m jiggler
+StateDirectory=jiggler
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target

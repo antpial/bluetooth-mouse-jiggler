@@ -1,0 +1,9 @@
+[Desktop Entry]
+Type=Application
+Name=Jiggler
+Comment=Włączanie, wyłączanie i parowanie myszy Bluetooth dla slave'a
+Exec=/usr/bin/python3 -m jiggler.gui
+Path=/opt/jiggler
+Icon=input-mouse
+Terminal=false
+Categories=Utility;
