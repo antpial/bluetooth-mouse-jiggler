@@ -6,6 +6,7 @@ urządzeń i log są schowane pod "Szczegóły".
 
 import queue
 import threading
+import time
 import tkinter as tk
 from dataclasses import replace
 from tkinter import messagebox
@@ -21,6 +22,7 @@ from .widgets import LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard,
 POLL_MS = 1000
 DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
+CLOSE_TIMEOUT_S = 15  # tyle najwyżej czekamy na zatrzymanie usług przy zamykaniu okna
 SCREEN_MARGIN = 110  # miejsce na panele pulpitu i ramkę okna: okno nie wystaje poza ekran
 
 # (pole Settings, etykieta, skala logarytmiczna, zaokrąglanie, opis wartości)
@@ -43,6 +45,7 @@ class JigglerWindow:
         self._shown_rows: list[str] = []
         self._busy = False
         self._running = False
+        self._closing = False
         self._installed = INSTALLED_MARKER.exists()
         self._settings = settings.load()
         self._save_job: str | None = None
@@ -119,7 +122,7 @@ class JigglerWindow:
         self._details_open = False
         self._toggle_details(initial=True)
 
-        tk.Label(page, text="Zamknięcie okna nie wyłącza jigglera.", font=f.small,
+        tk.Label(page, text="Zamknięcie okna wyłącza jigglera (zminimalizowanie nie).", font=f.small,
                  fg=theme.MUTED, bg=theme.LINEN).pack(side="bottom", anchor="w", pady=(10, 12))
 
     def _add_slider(self, parent, name, label, log, rounder, describe) -> None:
@@ -206,7 +209,9 @@ class JigglerWindow:
         self._root.after(POLL_MS, self._poll)
 
     def _show_status(self, states: dict[str, str]) -> None:
-        if self._installed:
+        if self._closing:
+            status = Status("Zasypia", "Wyłączam jigglera i zamykam okno…", "off")
+        elif self._installed:
             status = self._tracker.status(states)
         else:
             status = Status("Nie zainstalowano", "W terminalu uruchom:  sudo ./install.sh", "error")
@@ -214,8 +219,8 @@ class JigglerWindow:
         self._status_detail.config(text=status.detail)
         self._pebble.set_tone(theme.TONES[status.tone], breathing=status.tone in ("connected", "pairing"))
 
-        ready = self._installed and not self._busy
-        if self._busy:
+        ready = self._installed and not self._busy and not self._closing
+        if self._busy or self._closing:
             self._btn_main.configure_look(text="Chwila…")
         elif self._running:
             self._btn_main.configure_look(text="Wyłącz", fill=theme.BARK, hover=theme.BARK_DARK)
@@ -333,6 +338,37 @@ class JigglerWindow:
         threading.Thread(target=worker, daemon=True).start()
 
     def _close(self) -> None:
+        """Zamknięcie okna wyłącza jigglera (obie usługi), a dopiero potem zamyka okno.
+
+        Minimalizacja nie wywołuje WM_DELETE_WINDOW, więc nie ma na nią wpływu.
+        systemctl działa w osobnym wątku, a okno co 100 ms sprawdza, czy skończył:
+        Tk wolno dotykać tylko z głównego wątku.
+        """
+        if self._closing:
+            return
+        self._closing = True
+        if not self._installed:
+            self._destroy()
+            return
+        self._show_status({})
+        done = threading.Event()
+
+        def worker() -> None:
+            ServiceControl.run("stop", *UNITS)  # zatrzymanie wyłączonej usługi też jest OK
+            done.set()
+
+        threading.Thread(target=worker, daemon=True).start()
+        deadline = time.monotonic() + CLOSE_TIMEOUT_S
+
+        def wait() -> None:
+            if done.is_set() or time.monotonic() > deadline:
+                self._destroy()
+            else:
+                self._root.after(100, wait)
+
+        wait()
+
+    def _destroy(self) -> None:
         self._follower.stop()
         self._root.destroy()
 

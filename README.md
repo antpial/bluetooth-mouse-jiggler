@@ -42,7 +42,8 @@ Aplikacja ([jiggler/gui/](jiggler/gui/), Tkinter) działa bez roota. Na wierzchu
 status połączenia, przycisk **Włącz / Wyłącz**, **Sparuj nowe urządzenie** i
 suwaki **Rytmu ruchu**: częstotliwość, losowość przerw, wielkość ruchu i prędkość.
 Pod „Szczegółami” są lista sparowanych urządzeń z przyciskiem
-**Zapomnij wybrane** i log na żywo.
+**Zapomnij wybrane** i log na żywo. Zamknięcie okna wyłącza jigglera,
+a zminimalizowanie nie.
 
 Suwaki zapisują [ustawienia](jiggler/settings.py) do `/etc/jiggler/settings.json`
 (zapis dla grupy `sudo`). Działający jiggler sprawdza ten plik co sekundę i zmienia
