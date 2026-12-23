@@ -16,11 +16,12 @@ from . import theme
 from .model import (Device, Status, StatusTracker, compact_log_line, format_interval,
                     is_running, round_interval)
 from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, PairedDevices, ServiceControl
-from .widgets import LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard
+from .widgets import LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard, ScrollArea
 
 POLL_MS = 1000
 DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
+SCREEN_MARGIN = 110  # miejsce na panele pulpitu i ramkę okna: okno nie wystaje poza ekran
 
 # (pole Settings, etykieta, skala logarytmiczna, zaokrąglanie, opis wartości)
 SLIDERS = [
@@ -50,7 +51,8 @@ class JigglerWindow:
 
         root.title("Jiggler")
         root.configure(bg=theme.LINEN)
-        root.minsize(480, 0)
+        root.minsize(480, 320)
+        theme.configure_styles(root)
         self._build()
         root.protocol("WM_DELETE_WINDOW", self._close)
 
@@ -64,9 +66,11 @@ class JigglerWindow:
 
     def _build(self) -> None:
         f = self._fonts
-        LeafHeader(self._root, "Jiggler", "Spokojny ruch myszy na drugim komputerze",
-                   f).pack(fill="x")
-        page = tk.Frame(self._root, bg=theme.LINEN, padx=20, pady=4)
+        self._header = LeafHeader(self._root, "Jiggler", "Spokojny ruch myszy na drugim komputerze", f)
+        self._header.pack(fill="x")
+        self._scroll = ScrollArea(self._root)
+        self._scroll.pack(fill="both", expand=True)
+        page = tk.Frame(self._scroll.body, bg=theme.LINEN, padx=20, pady=4)
         page.pack(fill="both", expand=True)
 
         # status
@@ -173,6 +177,17 @@ class JigglerWindow:
         else:
             self._details.pack_forget()
             self._details_toggle.config(text="▸  Szczegóły: urządzenia i log")
+        # Wysokość dopasowujemy, gdy Tk przeliczy już nowy układ.
+        self._root.after_idle(lambda: self._fit_to_screen(scroll_to_end=self._details_open))
+
+    def _fit_to_screen(self, scroll_to_end: bool) -> None:
+        """Okno tak wysokie jak treść, ale nigdy wyższe niż ekran; resztę się przewija."""
+        self._root.update_idletasks()
+        wanted = self._header.winfo_reqheight() + self._scroll.content_height()
+        limit = self._root.winfo_screenheight() - SCREEN_MARGIN
+        width = max(self._root.winfo_width(), self._root.winfo_reqwidth(), 480)
+        self._root.geometry(f"{width}x{min(wanted, limit)}")
+        self._scroll.scroll_to(1.0 if scroll_to_end else 0.0)
 
     # --- odświeżanie ------------------------------------------------------
 

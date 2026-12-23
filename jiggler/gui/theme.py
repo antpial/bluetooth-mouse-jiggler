@@ -6,6 +6,7 @@ kamień (wyłączony), ochra (szuka), mech (działa), woda (parowanie), glina (b
 """
 
 import tkinter.font as tkfont
+from tkinter import ttk
 
 LINEN = "#f3eee4"       # tło okna
 PAPER = "#fbf8f1"       # karty
@@ -28,6 +29,22 @@ TONES = {
     "pairing": "#6c9fb5",    # woda
     "error": "#b85c42",      # glina
 }
+
+SCROLLBAR_STYLE = "Leaf.Vertical.TScrollbar"
+
+
+def configure_styles(root) -> None:
+    """Wąski pasek przewijania bez strzałek: sam "kamyk" na piaskowym torze."""
+    style = ttk.Style(root)
+    style.theme_use("clam")
+    style.layout(SCROLLBAR_STYLE, [("Vertical.Scrollbar.trough", {
+        "sticky": "ns",
+        "children": [("Vertical.Scrollbar.thumb", {"expand": "1", "sticky": "nswe"})],
+    })])
+    style.configure(SCROLLBAR_STYLE, troughcolor=LINEN, background=SAGE, bordercolor=LINEN,
+                    lightcolor=SAGE, darkcolor=SAGE, gripcount=0, arrowsize=8, width=8)
+    style.map(SCROLLBAR_STYLE, background=[("active", SAGE_DARK)])
+
 
 _PREFERRED_FAMILIES = ("Ubuntu", "Cantarell", "Noto Sans", "DejaVu Sans")
 

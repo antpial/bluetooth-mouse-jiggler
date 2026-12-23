@@ -9,6 +9,7 @@ Każdy widżet sam przerysowuje się przy zmianie rozmiaru (<Configure>).
 
 import math
 import tkinter as tk
+from tkinter import ttk
 from typing import Callable
 
 from . import theme
@@ -41,6 +42,51 @@ def leaf(canvas: tk.Canvas, x, y, length, width, angle_deg, color) -> None:
     canvas.create_polygon(outline, smooth=True, fill=color, outline="")
     canvas.create_line(*at(length * 0.08, 0), *at(length * 0.85, 0),
                        fill=mix(color, theme.PAPER, 0.35), width=1)
+
+
+class ScrollArea(tk.Frame):
+    """Przewijany obszar: treść wkładaj do `area.body`.
+
+    Pasek przewijania leży nad prawym marginesem (place), więc pojawianie się
+    i znikanie go nie zmienia szerokości treści, a układ nie "skacze".
+    Kółko myszy przewija stronę, chyba że kursor jest nad polem tekstowym
+    z własnym przewijaniem (log).
+    """
+
+    def __init__(self, parent):
+        super().__init__(parent, bg=parent["bg"])
+        self._canvas = tk.Canvas(self, bg=parent["bg"], highlightthickness=0)
+        self._canvas.pack(fill="both", expand=True)
+        self._bar = ttk.Scrollbar(self, orient="vertical", command=self._canvas.yview,
+                                  style=theme.SCROLLBAR_STYLE)
+        self.body = tk.Frame(self._canvas, bg=parent["bg"])
+        self._window = self._canvas.create_window(0, 0, anchor="nw", window=self.body)
+        self._canvas.configure(yscrollcommand=self._on_scroll)
+        self.body.bind("<Configure>", lambda e: self._canvas.configure(
+            scrollregion=(0, 0, e.width, e.height)))
+        self._canvas.bind("<Configure>", lambda e: self._canvas.itemconfig(
+            self._window, width=e.width))
+        for sequence, step in (("<Button-4>", -1), ("<Button-5>", 1)):  # kółko w X11
+            self.bind_all(sequence, lambda e, s=step: self._wheel(e, s), add="+")
+        self.bind_all("<MouseWheel>", lambda e: self._wheel(e, -1 if e.delta > 0 else 1), add="+")
+
+    def content_height(self) -> int:
+        return self.body.winfo_reqheight()
+
+    def scroll_to(self, fraction: float) -> None:
+        self._canvas.yview_moveto(fraction)
+
+    def _on_scroll(self, first: str, last: str) -> None:
+        self._bar.set(first, last)
+        if float(first) <= 0 and float(last) >= 1:
+            self._bar.place_forget()  # wszystko się mieści: pasek niepotrzebny
+        else:
+            self._bar.place(relx=1, rely=0, relheight=1, anchor="ne", x=-4)
+
+    def _wheel(self, event, step: int) -> None:
+        if isinstance(event.widget, tk.Text) or not str(event.widget).startswith(str(self)):
+            return
+        self._canvas.yview_scroll(step * 3, "units")
 
 
 class RoundedCard(tk.Canvas):
