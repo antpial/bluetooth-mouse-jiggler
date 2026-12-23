@@ -14,7 +14,7 @@
 </p>
 
 <p align="center">
-  <img src="docs/screenshot.png" alt="Jiggler window: status, buttons and run time on the left, shape and movement sliders on the right" width="720">
+  <img src="docs/screenshot-en.png" alt="Jiggler window: status, buttons and run time on the left, shape and movement sliders on the right" width="720">
 </p>
 
 The target computer (**slave**) sees an ordinary Bluetooth mouse called
