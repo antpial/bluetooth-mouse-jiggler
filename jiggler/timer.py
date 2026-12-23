@@ -11,6 +11,8 @@ Tu jest tylko czysta logika: parsowanie i formatowanie, bez zegara systemowego.
 import re
 from datetime import datetime, timedelta
 
+from .i18n import tr
+
 MAX_DURATION_S = 7 * 24 * 3600  # dłuższe limity uznajemy za pomyłkę
 
 _DURATION_PART = re.compile(r"(\d+)\s*(godz|min|h|m|s)?", re.IGNORECASE)
@@ -23,10 +25,12 @@ def parse_duration(text: str) -> float:
     compact = text.replace(" ", "")
     parts = list(_DURATION_PART.finditer(compact))
     if not parts or "".join(p.group(0) for p in parts) != compact:
-        raise ValueError(f"Nie rozumiem czasu {text!r}: użyj np. 90m, 2h albo 1h30m")
+        raise ValueError(tr(f"Can't understand the time {text!r}: use e.g. 90m, 2h or 1h30m",
+                            f"Nie rozumiem czasu {text!r}: użyj np. 90m, 2h albo 1h30m"))
     seconds = sum(int(p.group(1)) * _UNIT_SECONDS[p.group(2) and p.group(2).lower()] for p in parts)
     if not 0 < seconds <= MAX_DURATION_S:
-        raise ValueError("Czas musi być dłuższy od zera i krótszy niż 7 dni")
+        raise ValueError(tr("The time must be longer than zero and shorter than 7 days",
+                            "Czas musi być dłuższy od zera i krótszy niż 7 dni"))
     return float(seconds)
 
 
@@ -34,10 +38,11 @@ def next_clock_time(text: str, now: datetime) -> datetime:
     """"17:30", "17.30" albo "17" -> najbliższa taka godzina (dziś albo jutro)."""
     match = _CLOCK.match(text)
     if not match:
-        raise ValueError(f"Nie rozumiem godziny {text!r}: użyj np. 17:30")
+        raise ValueError(tr(f"Can't understand the time of day {text!r}: use e.g. 17:30",
+                            f"Nie rozumiem godziny {text!r}: użyj np. 17:30"))
     hour, minute = int(match.group(1)), int(match.group(2) or 0)
     if hour > 23 or minute > 59:
-        raise ValueError(f"Nie ma takiej godziny: {text!r}")
+        raise ValueError(tr(f"No such time of day: {text!r}", f"Nie ma takiej godziny: {text!r}"))
     target = now.replace(hour=hour, minute=minute, second=0, microsecond=0)
     return target if target > now else target + timedelta(days=1)
 
@@ -55,7 +60,12 @@ def format_remaining(seconds: float) -> str:
 
 
 def format_stop_at(stop_at: float, now: float) -> str:
-    """"o 17:30 (za 1 h 12 min)"; dla jutrzejszej godziny "jutro o 7:00 (...)"."""
+    """"at 17:30 (in 1 h 12 min)"; dla jutrzejszej godziny "tomorrow at 07:00 (...)".
+
+    Po polsku: "o 17:30 (za 1 h 12 min)" i "jutro o 07:00 (...)".
+    """
     end = datetime.fromtimestamp(stop_at)
-    day = "jutro " if end.date() > datetime.fromtimestamp(now).date() else ""
-    return f"{day}o {end:%H:%M} (za {format_remaining(stop_at - now)})"
+    left = format_remaining(stop_at - now)
+    if end.date() > datetime.fromtimestamp(now).date():
+        return tr(f"tomorrow at {end:%H:%M} (in {left})", f"jutro o {end:%H:%M} (za {left})")
+    return tr(f"at {end:%H:%M} (in {left})", f"o {end:%H:%M} (za {left})")

@@ -14,6 +14,7 @@ import random
 import threading
 import time
 
+from .i18n import tr
 from .patterns import PATTERNS, STEP_PX
 from .settings import Settings, SettingsWatcher
 from .timer import format_stop_at
@@ -40,7 +41,7 @@ class Jiggler:
         self._stop.set()
 
     def run(self) -> None:
-        log.info("Jiggler działa: %s", self._settings.current().describe())
+        log.info(tr("Jiggler running: %s", "Jiggler działa: %s"), self._settings.current().describe())
         self._announce_limit()
         while self._wait_pause():
             self._jiggle_once(self._settings.current())
@@ -53,7 +54,8 @@ class Jiggler:
     def _time_is_up(self) -> bool:
         stop_at = self._stop_at()
         if stop_at is not None and self._clock() >= stop_at:
-            log.info("Czas minął: wyłączam się zgodnie z ustawionym limitem")
+            log.info(tr("Time is up: stopping as the time limit says",
+                        "Czas minął: wyłączam się zgodnie z ustawionym limitem"))
             return True
         return False
 
@@ -62,9 +64,9 @@ class Jiggler:
         if stop_at != self._announced_stop:
             self._announced_stop = stop_at
             if stop_at is None:
-                log.info("Bez limitu czasu")
+                log.info(tr("No time limit", "Bez limitu czasu"))
             else:
-                log.info("Wyłączę się %s", format_stop_at(stop_at, self._clock()))
+                log.info(tr("Stopping %s", "Wyłączę się %s"), format_stop_at(stop_at, self._clock()))
 
     def _wait_pause(self) -> bool:
         """Czeka losową przerwę. Zwraca False, gdy trzeba kończyć program."""
@@ -98,7 +100,8 @@ class Jiggler:
             self._stop.wait(step_delay)
 
         if delivered == len(moves):
-            log.debug("Poruszono myszą (%d kroków)", delivered)
+            log.debug(tr("Moved the mouse (%d steps)", "Poruszono myszą (%d kroków)"), delivered)
         else:
-            log.warning("Slave odebrał %d/%d kroków (odłączony albo śpi?)",
+            log.warning(tr("Slave received %d/%d steps (disconnected or asleep?)",
+                           "Slave odebrał %d/%d kroków (odłączony albo śpi?)"),
                         delivered, len(moves))

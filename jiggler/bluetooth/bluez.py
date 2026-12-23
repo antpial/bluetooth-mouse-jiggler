@@ -18,6 +18,7 @@ import dbus.service
 from dbus.mainloop.glib import DBusGMainLoop
 from gi.repository import GLib
 
+from ..i18n import tr
 from .hidp import BluetoothError
 from .sdp import DEVICE_NAME, HID_SERVICE_UUID
 
@@ -57,13 +58,15 @@ class _PairingAgent(dbus.service.Object):
 
     def _pairing_request(self, device) -> None:
         if not self._accept_pairing:
-            log.warning("Odrzucono parowanie z %s (uruchom z --pair)", device)
-            raise Rejected("Parowanie wyłączone")
-        log.info("Akceptuję parowanie z %s", device)
+            log.warning(tr("Rejected pairing with %s (run with --pair)",
+                           "Odrzucono parowanie z %s (uruchom z --pair)"), device)
+            raise Rejected(tr("Pairing is off", "Parowanie wyłączone"))
+        log.info(tr("Accepting pairing with %s", "Akceptuję parowanie z %s"), device)
 
     @dbus.service.method(AGENT_IFACE, in_signature="ou", out_signature="")
     def RequestConfirmation(self, device, passkey):
-        log.info("Kod parowania: %06d (powinien zgadzać się z ekranem slave'a)", passkey)
+        log.info(tr("Pairing code: %06d (should match the slave's screen)",
+                    "Kod parowania: %06d (powinien zgadzać się z ekranem slave'a)"), passkey)
         self._pairing_request(device)
 
     @dbus.service.method(AGENT_IFACE, in_signature="o", out_signature="")
@@ -83,19 +86,20 @@ class _PairingAgent(dbus.service.Object):
     @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
     def AuthorizeService(self, device, uuid):
         if uuid.lower() != HID_SERVICE_UUID:
-            raise Rejected(f"Dozwolona jest tylko usługa HID, nie {uuid}")
+            raise Rejected(tr(f"Only the HID service is allowed, not {uuid}",
+                              f"Dozwolona jest tylko usługa HID, nie {uuid}"))
 
     @dbus.service.method(AGENT_IFACE, in_signature="ouq", out_signature="")
     def DisplayPasskey(self, device, passkey, entered):
-        log.info("Wpisz na slave'ie kod: %06d", passkey)
+        log.info(tr("Type this code on the slave: %06d", "Wpisz na slave'ie kod: %06d"), passkey)
 
     @dbus.service.method(AGENT_IFACE, in_signature="os", out_signature="")
     def DisplayPinCode(self, device, pincode):
-        log.info("Wpisz na slave'ie PIN: %s", pincode)
+        log.info(tr("Type this PIN on the slave: %s", "Wpisz na slave'ie PIN: %s"), pincode)
 
     @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
     def Cancel(self):
-        log.info("Parowanie przerwane")
+        log.info(tr("Pairing cancelled", "Parowanie przerwane"))
 
     @dbus.service.method(AGENT_IFACE, in_signature="", out_signature="")
     def Release(self):
@@ -149,9 +153,9 @@ class BluezSession:
             self._adapter.Get(ADAPTER_IFACE, "Address")
         except dbus.DBusException as e:
             self._loop.quit()
-            raise BluetoothError(
-                f"Nie znaleziono adaptera {self._adapter_name}. Czy bluetoothd działa? ({e})"
-            ) from e
+            raise BluetoothError(tr(
+                f"Adapter {self._adapter_name} not found. Is bluetoothd running? ({e})",
+                f"Nie znaleziono adaptera {self._adapter_name}. Czy bluetoothd działa? ({e})")) from e
 
         self._configure_adapter()
         self._register_agent()
@@ -177,7 +181,7 @@ class BluezSession:
             try:
                 step()
             except Exception as e:  # sprzątanie: jeden błąd nie przerywa reszty
-                log.debug("Sprzątanie %s: %s", step.__name__, e)
+                log.debug(tr("Cleanup %s: %s", "Sprzątanie %s: %s"), step.__name__, e)
         self._loop.quit()
 
     def end_pairing(self) -> None:
@@ -192,7 +196,8 @@ class BluezSession:
             self._pair = self._agent._accept_pairing = False
             self._adapter.Set(ADAPTER_IFACE, "Discoverable", dbus.Boolean(False))
             self._adapter.Set(ADAPTER_IFACE, "Pairable", dbus.Boolean(False))
-            log.info("Parowanie zakończone: master nie jest już widoczny dla innych")
+            log.info(tr("Pairing finished: the master is no longer visible to others",
+                        "Parowanie zakończone: master nie jest już widoczny dla innych"))
         return False  # GLib: wykonaj tylko raz
 
     # --- adapter ----------------------------------------------------------
@@ -209,7 +214,8 @@ class BluezSession:
             self._set_prop("DiscoverableTimeout", dbus.UInt32(0))
             self._set_prop("Pairable", dbus.Boolean(True))
             self._set_prop("Discoverable", dbus.Boolean(True))
-            log.info("Tryb parowania: na slave'ie wyszukaj urządzenie Bluetooth '%s'", self._alias)
+            log.info(tr("Pairing mode: on the slave, look for the Bluetooth device '%s'",
+                        "Tryb parowania: na slave'ie wyszukaj urządzenie Bluetooth '%s'"), self._alias)
 
     def _restore_adapter(self) -> None:
         for name, value in reversed(self._saved_props.items()):
@@ -234,7 +240,8 @@ class BluezSession:
         if interface != ADAPTER_IFACE or "Class" not in changed or self._saved_class is None:
             return
         if int(changed["Class"]) & _MAJOR_MINOR_MASK != MOUSE_DEVICE_CLASS & _MAJOR_MINOR_MASK:
-            log.debug("Klasa adaptera zmieniona na %#08x, przywracam mysz", int(changed["Class"]))
+            log.debug(tr("Adapter class changed to %#08x, restoring the mouse class",
+                         "Klasa adaptera zmieniona na %#08x, przywracam mysz"), int(changed["Class"]))
             self._write_class(MOUSE_DEVICE_CLASS)
 
     def _restore_device_class(self) -> None:
@@ -247,7 +254,8 @@ class BluezSession:
             result = subprocess.run(["hciconfig", self._adapter_name, "class", f"{device_class:#08x}"],
                                     capture_output=True, text=True, timeout=5)
         except (OSError, subprocess.TimeoutExpired) as e:
-            log.warning("Nie udało się ustawić klasy urządzenia: %s", e)
+            log.warning(tr("Couldn't set the device class: %s",
+                           "Nie udało się ustawić klasy urządzenia: %s"), e)
             return
         if result.returncode != 0:
             log.warning("hciconfig: %s", (result.stderr or result.stdout).strip())
@@ -275,7 +283,7 @@ class BluezSession:
                 "RequireAuthentication": dbus.Boolean(True),
                 "RequireAuthorization": dbus.Boolean(False),
             })
-        log.info("Rekord SDP myszy zarejestrowany w BlueZ")
+        log.info(tr("Mouse SDP record registered in BlueZ", "Rekord SDP myszy zarejestrowany w BlueZ"))
 
     def _unregister_profile(self) -> None:
         self._manager("org.bluez.ProfileManager1").UnregisterProfile(PROFILE_PATH)

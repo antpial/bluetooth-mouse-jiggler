@@ -2,7 +2,8 @@
 
 Mouse jiggler: laptop z Linuksem (master) udaje mysz Bluetooth Classic (HID)
 przed innym komputerem (slave) i co jakiś czas rusza kursorem. Slave nie
-potrzebuje żadnego oprogramowania. Opis dla użytkownika jest w README.md (po angielsku; interfejs aplikacji zostaje po polsku).
+potrzebuje żadnego oprogramowania. Opis dla użytkownika jest w README.md (po angielsku). Aplikacja mówi po angielsku
+(domyślnie) albo po polsku: wybór EN/PL w okienku.
 
 ## Commity
 
@@ -36,6 +37,9 @@ Kolejność warstw (drzewo plików: README.md, sekcja „Project layout”):
 - `settings.py`: interval, variance, size, speed, pattern, stop_at. Plik `/etc/jiggler/settings.json`
   zapisuje okienko, a `SettingsWatcher` w usłudze czyta go w locie (mtime co 1 s).
   Plik jest zapisywalny dla grupy sudo, więc root tylko przycina z niego liczby do `LIMITS`.
+- `i18n.py`: język komunikatów. Każdy tekst dla użytkownika to `tr("English", "Polski")`
+  w miejscu użycia, bez katalogu kluczy. Język jest polem `language` w ustawieniach;
+  `SettingsWatcher` przełącza go w usłudze w locie, okienko po zmianie przebudowuje się (`_rebuild`).
 - `jiggler.py`: pętla; prędkość = `STEP_PX / przerwa między krokami`.
 - `timer.py`: limit czasu (`--for`, `--until`, karta „Czas działania”). Limit to `stop_at`
   (time.time()) w ustawieniach. Pilnuje go usługa, nie okienko: po czasie kończy się z kodem 0,
@@ -66,7 +70,10 @@ Kolejność warstw (drzewo plików: README.md, sekcja „Project layout”):
 
 - Kod ma być czytelny do samodzielnej analizy. Każdy moduł zaczyna się
   docstringiem, który wyjaśnia, *dlaczego* działa tak, jak działa.
-- Komentarze, docstringi i komunikaty logów piszemy po polsku, nazwy w kodzie po angielsku.
+- Komentarze i docstringi piszemy po polsku, nazwy w kodzie po angielsku.
+- Komunikaty dla użytkownika (okienko, logi, `--help`, błędy) zawsze w obu językach przez
+  `tr(en, pl)`; angielski jest domyślny. Opisy usług systemd i komunikaty `install.sh`
+  są tylko po angielsku (nie mają skąd wziąć języka).
 - Rdzeń używa tylko biblioteki standardowej. Wyjątki: `dbus` i `gi`, i to wyłącznie
   w `bluetooth/bluez.py`, importowane leniwie, żeby `--dry-run` i testy działały bez nich.
 - Każdy wzorzec ruchu musi sumować się do (0, 0) i składać się z kroków tej samej długości.
@@ -90,7 +97,7 @@ Zrzut przez XWayland na prawdziwym ekranie nie działa.
   (ze względów bezpieczeństwa). Po każdej zmianie kodu użytkownik musi uruchomić
   `sudo ./install.sh`, inaczej testuje starą wersję.
 - **Znaczniki logów.** `gui.StatusTracker` rozpoznaje stan po treści komunikatów
-  z `hidp.py` i `bluez.py`. Zmieniając te komunikaty, popraw znaczniki;
+  z `hidp.py` i `bluez.py`, w obu językach (`both(en, pl)`). Zmieniając te komunikaty, popraw znaczniki;
   test `test_markers_match_messages_logged_by_jiggler` to wychwyci.
 - **Wtyczka `input` bluetoothd** zajmuje PSM 0x11/0x13. Musi być wyłączona
   (`systemd/bluetooth-noinput.conf`). Ten sam błąd „kanał zajęty” daje drugi

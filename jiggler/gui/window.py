@@ -5,6 +5,10 @@ Prawa to "jak": kształt i rytm ruchu. Dzięki temu całe okno mieści się na
 ekranie laptopa bez przewijania. Zasada "łatwiej": na wierzchu tylko to, czego
 używa się codziennie; lista urządzeń i log są schowane pod "Szczegóły".
 
+Język (EN/PL) przełącza się kamykami w nagłówku. Zmiana przebudowuje całe
+okno od nowa (_rebuild), bo teksty są wpisane w widżety przy ich tworzeniu;
+stan (log, rozwinięte szczegóły, status) przechowujemy poza widżetami.
+
 Czas działania okienko tylko zapisuje (stop_at w ustawieniach), a pilnuje go
 sama usługa: jiggler wyłączy się o czasie także przy zamkniętym okienku.
 Ręczne "Wyłącz" kasuje limit, żeby nie wisiał nad następnym włączeniem.
@@ -19,34 +23,37 @@ from datetime import datetime
 from pathlib import Path
 from tkinter import messagebox
 
-from .. import patterns, settings, state, timer
+from .. import i18n, patterns, settings, state, timer
 from ..bluetooth.sdp import DEVICE_NAME
+from ..i18n import tr
 from . import theme
 from .dachshund import Dachshund
 from .model import (Device, Status, StatusTracker, compact_log_line, format_interval,
                     is_running, round_interval)
 from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, PairedDevices, ServiceControl
-from .widgets import (LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard, ScrollArea,
-                      ShapePicker)
+from .widgets import (LanguageSwitch, LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard,
+                      ScrollArea, ShapePicker)
 
 ICON = Path(__file__).with_name("icon.png")  # jamnik; ten sam plik trafia do menu aplikacji
 POLL_MS = 1000
 DEVICES_REFRESH_S = 5.0
 SAVE_DELAY_MS = 400  # zapis ustawień chwilę po puszczeniu suwaka, nie przy każdym pikselu
+LOG_KEEP = 400  # tyle linii logu pamiętamy, żeby odtworzyć je po zmianie języka
 CLOSE_TIMEOUT_S = 15  # tyle najwyżej czekamy na zatrzymanie usług przy zamykaniu okna
 SCREEN_MARGIN = 110  # miejsce na panele pulpitu i ramkę okna: okno nie wystaje poza ekran
 COLUMN_GAP = 18
 MIN_WIDTH = 900  # dwie kolumny po ~430 px
 
-# (napis na przycisku, czas w sekundach); None = bez limitu
-TIME_PRESETS = [("Bez limitu", None), ("30 min", 1800), ("1 h", 3600), ("2 h", 7200), ("4 h", 14400)]
+# (napis na przycisku: en, pl; czas w sekundach); None = bez limitu
+TIME_PRESETS = [(("No limit", "Bez limitu"), None), (("30 min",) * 2, 1800), (("1 h",) * 2, 3600),
+                (("2 h",) * 2, 7200), (("4 h",) * 2, 14400)]
 
-# (pole Settings, etykieta, skala logarytmiczna, zaokrąglanie, opis wartości)
+# (pole Settings, etykieta: en, pl; skala logarytmiczna, zaokrąglanie, opis wartości)
 SLIDERS = [
-    ("interval", "Częstotliwość", True, round_interval, format_interval),
-    ("variance", "Losowość przerw", False, round, lambda v: f"± {v:.0f}%"),
-    ("size", "Wielkość ruchu", False, round, lambda v: f"{v:.0f} px"),
-    ("speed", "Prędkość", True, lambda v: round(v / 10) * 10, lambda v: f"{v:.0f} px/s"),
+    ("interval", ("Frequency", "Częstotliwość"), True, round_interval, format_interval),
+    ("variance", ("Pause randomness", "Losowość przerw"), False, round, lambda v: f"± {v:.0f}%"),
+    ("size", ("Movement size", "Wielkość ruchu"), False, round, lambda v: f"{v:.0f} px"),
+    ("speed", ("Speed", "Prędkość"), True, lambda v: round(v / 10) * 10, lambda v: f"{v:.0f} px/s"),
 ]
 
 
@@ -64,6 +71,11 @@ class JigglerWindow:
         self._closing = False
         self._installed = INSTALLED_MARKER.exists()
         self._settings = settings.load()
+        i18n.set_language(self._settings.language)
+        self._states: dict[str, str] = {}
+        self._log_lines: list[str] = []
+        self._details_open = False
+        self._limit_error: str | None = None
         self._save_job: str | None = None
         self._sliders: dict[str, tuple[LeafSlider, tk.Label]] = {}
         self._describe: dict[str, callable] = {}
@@ -87,7 +99,10 @@ class JigglerWindow:
 
     def _build(self) -> None:
         f = self._fonts
-        self._header = LeafHeader(self._root, "Jiggler", "Spokojny ruch myszy na drugim komputerze", f)
+        self._header = LeafHeader(self._root, "Jiggler", tr(
+            "A calm mouse movement on another computer", "Spokojny ruch myszy na drugim komputerze"), f)
+        self._header.corner = LanguageSwitch(self._header, i18n.LANGUAGES, i18n.get_language(),
+                                             self._switch_language, f.small)
         self._header.pack(fill="x")
         self._scroll = ScrollArea(self._root)
         self._scroll.pack(fill="both", expand=True)
@@ -115,9 +130,9 @@ class JigglerWindow:
         self._status_detail.pack(fill="x")
 
         # przyciski
-        self._btn_main = RoundedButton(left, "Włącz", self._toggle, f.button, height=50)
+        self._btn_main = RoundedButton(left, tr("Turn on", "Włącz"), self._toggle, f.button, height=50)
         self._btn_main.pack(fill="x", pady=(16, 8))
-        self._btn_pair = RoundedButton(left, "Sparuj nowe urządzenie", self._pair, f.body,
+        self._btn_pair = RoundedButton(left, tr("Pair a new device", "Sparuj nowe urządzenie"), self._pair, f.body,
                                        fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=40)
         self._btn_pair.pack(fill="x")
 
@@ -127,7 +142,8 @@ class JigglerWindow:
         footer = tk.Frame(left, bg=theme.LINEN)
         footer.pack(side="bottom", fill="x")
         Dachshund(footer, f).pack(side="right")
-        tk.Label(footer, text="Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie).",
+        tk.Label(footer, text=tr("Closing the window turns the jiggler off\n(minimizing doesn't).",
+                                 "Zamknięcie okna wyłącza jigglera\n(zminimalizowanie nie)."),
                  font=f.small, fg=theme.MUTED, bg=theme.LINEN,
                  justify="left").pack(side="left", anchor="s", pady=(0, 6))
 
@@ -136,20 +152,20 @@ class JigglerWindow:
         card.pack(fill="x")
         head = tk.Frame(card.body, bg=theme.PAPER)
         head.pack(fill="x", pady=(0, 6))
-        tk.Label(head, text="Rytm ruchu", font=f.status, fg=theme.INK, bg=theme.PAPER).pack(side="left")
-        reset = tk.Label(head, text="przywróć domyślne", font=f.small, fg=theme.BARK,
+        tk.Label(head, text=tr("Movement rhythm", "Rytm ruchu"), font=f.status, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        reset = tk.Label(head, text=tr("restore defaults", "przywróć domyślne"), font=f.small, fg=theme.BARK,
                          bg=theme.PAPER, cursor="hand2")
         reset.pack(side="right")
         reset.bind("<Button-1>", lambda e: self._reset_settings())
-        tk.Label(card.body, text="Kształt", font=f.label, fg=theme.INK, bg=theme.PAPER,
+        tk.Label(card.body, text=tr("Shape", "Kształt"), font=f.label, fg=theme.INK, bg=theme.PAPER,
                  anchor="w").pack(fill="x", pady=(6, 2))
-        options = [(key, patterns.LABELS[key], patterns.preview(key)) for key in patterns.PATTERNS]
+        options = [(key, patterns.label(key), patterns.preview(key)) for key in patterns.PATTERNS]
         self._shape_picker = ShapePicker(card.body, options, self._settings.pattern,
                                          self._shape_changed, f.small)
         self._shape_picker.pack(fill="x", pady=(0, 4))
         for name, label, log, rounder, describe in SLIDERS:
             self._add_slider(card.body, name, label, log, rounder, describe)
-        self._save_note = tk.Label(card.body, text="Zmiany działają od razu.", font=f.small,
+        self._save_note = tk.Label(card.body, text=self._changes_note(), font=f.small,
                                    fg=theme.MUTED, bg=theme.PAPER, anchor="w")
         self._save_note.pack(fill="x", pady=(4, 0))
 
@@ -160,25 +176,25 @@ class JigglerWindow:
         self._details_toggle.bind("<Button-1>", lambda e: self._toggle_details())
         self._details = RoundedCard(bottom)
         self._build_details(self._details.body)
-        self._details_open = False
         self._toggle_details(initial=True)
 
     def _build_time_card(self, page: tk.Frame) -> None:
         f = self._fonts
         card = RoundedCard(page)
         card.pack(fill="x", pady=(16, 0))
-        tk.Label(card.body, text="Czas działania", font=f.status, fg=theme.INK, bg=theme.PAPER,
+        tk.Label(card.body, text=tr("Run time", "Czas działania"), font=f.status, fg=theme.INK, bg=theme.PAPER,
                  anchor="w").pack(fill="x", pady=(0, 8))
         chips = tk.Frame(card.body, bg=theme.PAPER)
         chips.pack(fill="x")
-        for text, seconds in TIME_PRESETS:
+        for texts, seconds in TIME_PRESETS:
+            text = tr(*texts)
             RoundedButton(chips, text, lambda s=seconds: self._set_limit_for(s), f.small,
                           fill=theme.SAGE, hover=theme.SAGE_DARK, fg=theme.INK, height=32,
                           width=f.small.measure(text) + 26).pack(side="left", padx=(0, 6))
 
         row = tk.Frame(card.body, bg=theme.PAPER)
         row.pack(fill="x", pady=(10, 0))
-        tk.Label(row, text="Do godziny", font=f.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        tk.Label(row, text=tr("Until", "Do godziny"), font=f.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
         self._until_entry = tk.Entry(row, width=6, font=f.body, bg=theme.LINEN, fg=theme.INK,
                                      relief="flat", highlightthickness=1, highlightcolor=theme.MOSS,
                                      highlightbackground=theme.SAND, insertbackground=theme.INK,
@@ -186,17 +202,16 @@ class JigglerWindow:
         self._until_entry.pack(side="left", padx=10, ipady=4)
         self._until_entry.insert(0, "17:00")
         self._until_entry.bind("<Return>", lambda e: self._set_limit_until())
-        RoundedButton(row, "Ustaw", self._set_limit_until, f.small, height=32).pack(side="left")
+        RoundedButton(row, tr("Set", "Ustaw"), self._set_limit_until, f.small, height=32).pack(side="left")
 
         self._limit_note = tk.Label(card.body, font=f.small, fg=theme.MUTED, bg=theme.PAPER,
                                     anchor="w", justify="left")
         self._limit_note.pack(fill="x", pady=(8, 0))
-        self._limit_error: str | None = None
 
     def _add_slider(self, parent, name, label, log, rounder, describe) -> None:
         row = tk.Frame(parent, bg=theme.PAPER)
         row.pack(fill="x", pady=(6, 0))
-        tk.Label(row, text=label, font=self._fonts.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
+        tk.Label(row, text=tr(*label), font=self._fonts.label, fg=theme.INK, bg=theme.PAPER).pack(side="left")
         value_label = tk.Label(row, font=self._fonts.body, fg=theme.BARK, bg=theme.PAPER)
         value_label.pack(side="right")
         low, high = settings.LIMITS[name]
@@ -225,7 +240,7 @@ class JigglerWindow:
         logs = tk.Frame(body, bg=theme.PAPER)
         logs.grid(row=0, column=1, sticky="nsew")
         body = devices
-        tk.Label(body, text="Sparowane urządzenia", font=f.label, fg=theme.INK,
+        tk.Label(body, text=tr("Paired devices", "Sparowane urządzenia"), font=f.label, fg=theme.INK,
                  bg=theme.PAPER, anchor="w").pack(fill="x")
         self._device_list = tk.Listbox(
             body, height=3, font=f.body, bg=theme.LINEN, fg=theme.INK, relief="flat",
@@ -235,11 +250,13 @@ class JigglerWindow:
         self._device_list.bind("<<ListboxSelect>>", lambda e: self._refresh_forget())
         row = tk.Frame(body, bg=theme.PAPER)
         row.pack(fill="x")
-        self._btn_forget = RoundedButton(row, "Zapomnij wybrane", self._forget_selected, f.small,
+        self._btn_forget = RoundedButton(row, tr("Forget selected", "Zapomnij wybrane"), self._forget_selected, f.small,
                                          fill=theme.BARK, hover=theme.BARK_DARK, height=32)
         self._btn_forget.pack(side="right", anchor="n", padx=(10, 0))
-        tk.Label(row, text="Żeby ponownie sparować to samo urządzenie, zapomnij je tutaj "
-                           "i na drugim komputerze.", font=f.small, fg=theme.MUTED,
+        tk.Label(row, text=tr("To pair the same device again, forget it here "
+                              "and on the other computer.",
+                              "Żeby ponownie sparować to samo urządzenie, zapomnij je tutaj "
+                              "i na drugim komputerze."), font=f.small, fg=theme.MUTED,
                  bg=theme.PAPER, anchor="w", justify="left", wraplength=225).pack(side="left", fill="x")
 
         tk.Label(logs, text="Log", font=f.label, fg=theme.INK, bg=theme.PAPER,
@@ -254,10 +271,10 @@ class JigglerWindow:
             self._details_open = not self._details_open
         if self._details_open:
             self._details.pack(fill="x", pady=(6, 0), after=self._details_toggle)
-            self._details_toggle.config(text="▾  Ukryj szczegóły")
+            self._details_toggle.config(text=tr("▾  Hide details", "▾  Ukryj szczegóły"))
         else:
             self._details.pack_forget()
-            self._details_toggle.config(text="▸  Szczegóły: urządzenia i log")
+            self._details_toggle.config(text=tr("▸  Details: devices and log", "▸  Szczegóły: urządzenia i log"))
         # Wysokość dopasowujemy, gdy Tk przeliczy już nowy układ.
         self._root.after_idle(lambda: self._fit_to_screen(scroll_to_end=self._details_open))
 
@@ -280,7 +297,7 @@ class JigglerWindow:
         while not self._device_updates.empty():
             self._devices = self._device_updates.get_nowait()
 
-        states = ServiceControl.states() if self._installed else {}
+        states = self._states = ServiceControl.states() if self._installed else {}
         self._running = any(is_running(s) for s in states.values())
         self._show_status(states)
         self._show_limit()
@@ -289,22 +306,28 @@ class JigglerWindow:
 
     def _show_status(self, states: dict[str, str]) -> None:
         if self._closing:
-            status = Status("Zasypia", "Wyłączam jigglera i zamykam okno…", "off")
+            status = Status(tr("Falling asleep", "Zasypia"),
+                            tr("Turning the jiggler off and closing the window…",
+                               "Wyłączam jigglera i zamykam okno…"), "off")
         elif self._installed:
             status = self._tracker.status(states)
         else:
-            status = Status("Nie zainstalowano", "W terminalu uruchom:  sudo ./install.sh", "error")
+            status = Status(tr("Not installed", "Nie zainstalowano"),
+                            tr("In a terminal, run:  sudo ./install.sh",
+                               "W terminalu uruchom:  sudo ./install.sh"), "error")
         self._status_title.config(text=status.title)
         self._status_detail.config(text=status.detail)
         self._pebble.set_tone(theme.TONES[status.tone], breathing=status.tone in ("connected", "pairing"))
 
         ready = self._installed and not self._busy and not self._closing
         if self._busy or self._closing:
-            self._btn_main.configure_look(text="Chwila…")
+            self._btn_main.configure_look(text=tr("One moment…", "Chwila…"))
         elif self._running:
-            self._btn_main.configure_look(text="Wyłącz", fill=theme.BARK, hover=theme.BARK_DARK)
+            self._btn_main.configure_look(text=tr("Turn off", "Wyłącz"), fill=theme.BARK,
+                                          hover=theme.BARK_DARK)
         else:
-            self._btn_main.configure_look(text="Włącz", fill=theme.MOSS, hover=theme.MOSS_DARK)
+            self._btn_main.configure_look(text=tr("Turn on", "Włącz"), fill=theme.MOSS,
+                                          hover=theme.MOSS_DARK)
         self._btn_main.set_enabled(ready)
         self._btn_pair.set_enabled(ready and not is_running(states.get(UNIT_PAIR, "")))
 
@@ -318,10 +341,15 @@ class JigglerWindow:
             return
         stop_at = self._active_limit()
         if stop_at is None:
-            text, color = "Bez limitu: działa, dopóki go nie wyłączysz.", theme.MUTED
+            text = tr("No limit: runs until you turn it off.",
+                      "Bez limitu: działa, dopóki go nie wyłączysz.")
+            color = theme.MUTED
         else:
             when = timer.format_stop_at(stop_at, time.time())
-            text = f"Wyłączy się {when}." if self._running else f"Po włączeniu wyłączy się {when}."
+            if self._running:
+                text = tr(f"Will stop {when}.", f"Wyłączy się {when}.")
+            else:
+                text = tr(f"Once on, it will stop {when}.", f"Po włączeniu wyłączy się {when}.")
             color = theme.MOSS
         self._limit_note.config(text=text, fg=color)
 
@@ -338,13 +366,13 @@ class JigglerWindow:
         rows = []
         for device in self._devices:
             if device.address == self._tracker.connected_to:
-                note = "  · połączony"
+                note = tr("  · connected", "  · połączony")
             elif device.address == remembered:
-                note = "  · zapamiętany"
+                note = tr("  · remembered", "  · zapamiętany")
             else:
                 note = ""
             rows.append(f"{device.name}  ·  {device.address}{note}")
-        rows = rows or ["Brak: kliknij „Sparuj nowe urządzenie”."]
+        rows = rows or [tr("None: click “Pair a new device”.", "Brak: kliknij „Sparuj nowe urządzenie”.")]
         if rows != self._shown_rows:  # nie przerysowuj bez potrzeby: zgubiłoby zaznaczenie
             selected = self._selected_device()
             self._device_list.delete(0, "end")
@@ -379,12 +407,12 @@ class JigglerWindow:
     def _systemctl(self, verb: str, *units: str) -> None:
         """W osobnym wątku: okno nie zamarza, nawet gdy polkit pyta o hasło."""
         self._busy = True
-        self._btn_main.configure_look(text="Chwila…")
+        self._btn_main.configure_look(text=tr("One moment…", "Chwila…"))
 
         def worker() -> None:
             error = ServiceControl.run(verb, *units)
             if error:
-                self._lines.put(f"» Nie udało się ({verb}): {error}")
+                self._lines.put(tr(f"» Failed ({verb}): {error}", f"» Nie udało się ({verb}): {error}"))
             self._busy = False
 
         threading.Thread(target=worker, daemon=True).start()
@@ -432,14 +460,20 @@ class JigglerWindow:
             settings.save(self._settings)
         except OSError:
             self._save_note.config(fg=theme.TONES["error"],
-                                   text="Nie mogę zapisać ustawień: uruchom  sudo ./install.sh")
+                                   text=tr("Can't save the settings: run  sudo ./install.sh",
+                                           "Nie mogę zapisać ustawień: uruchom  sudo ./install.sh"))
             return
-        self._save_note.config(fg=theme.MOSS, text="Zapisane. Zmiany działają od razu.")
-        self._root.after(2500, lambda: self._save_note.config(
-            fg=theme.MUTED, text="Zmiany działają od razu."))
+        self._save_note.config(fg=theme.MOSS, text=tr("Saved. ", "Zapisane. ") + self._changes_note())
+        # self._save_note czytamy dopiero po 2,5 s: po zmianie języka to już nowa etykieta
+        self._root.after(2500, lambda: self._save_note.config(fg=theme.MUTED, text=self._changes_note()))
+
+    @staticmethod
+    def _changes_note() -> str:
+        return tr("Changes apply immediately.", "Zmiany działają od razu.")
 
     def _reset_settings(self) -> None:
-        self._settings = settings.Settings(stop_at=self._settings.stop_at)  # limit to nie "rytm"
+        # limit czasu i język to nie "rytm": zostają
+        self._settings = settings.Settings(stop_at=self._settings.stop_at, language=self._settings.language)
         self._shape_picker.set(self._settings.pattern)
         for name, (slider, label) in self._sliders.items():
             value = getattr(self._settings, name)
@@ -450,17 +484,24 @@ class JigglerWindow:
     def _forget_selected(self) -> None:
         device = self._selected_device()
         if device is None or not messagebox.askyesno(
-                "Zapomnij urządzenie",
-                f"Usunąć parowanie z {device.name} ({device.address})?\n\n"
-                "Master przestanie się z nim łączyć. Żeby sparować je ponownie, "
-                f"usuń też „{DEVICE_NAME}” w ustawieniach Bluetooth drugiego komputera.",
+                tr("Forget device", "Zapomnij urządzenie"),
+                tr(f"Remove the pairing with {device.name} ({device.address})?\n\n"
+                   "The master will stop connecting to it. To pair it again, also remove "
+                   f"“{DEVICE_NAME}” in the other computer's Bluetooth settings.",
+                   f"Usunąć parowanie z {device.name} ({device.address})?\n\n"
+                   "Master przestanie się z nim łączyć. Żeby sparować je ponownie, "
+                   f"usuń też „{DEVICE_NAME}” w ustawieniach Bluetooth drugiego komputera."),
                 parent=self._root):
             return
 
         def worker() -> None:
             error = PairedDevices.forget(device.address)
-            self._lines.put(f"» Zapomniano {device.name} ({device.address})" if error is None
-                            else f"» Nie udało się zapomnieć {device.address}: {error}")
+            if error is None:
+                self._lines.put(tr(f"» Forgot {device.name} ({device.address})",
+                                   f"» Zapomniano {device.name} ({device.address})"))
+            else:
+                self._lines.put(tr(f"» Couldn't forget {device.address}: {error}",
+                                   f"» Nie udało się zapomnieć {device.address}: {error}"))
             devices = PairedDevices.list()
             if devices is not None:
                 self._device_updates.put(devices)
@@ -504,10 +545,37 @@ class JigglerWindow:
         self._root.destroy()
 
     def _append_log(self, line: str) -> None:
+        self._log_lines = (self._log_lines + [line])[-LOG_KEEP:]
+        self._show_log_lines([line])
+
+    def _show_log_lines(self, lines: list[str]) -> None:
         self._log.config(state="normal")
-        self._log.insert("end", compact_log_line(line) + "\n")
+        for line in lines:
+            self._log.insert("end", compact_log_line(line) + "\n")
         self._log.see("end")
         self._log.config(state="disabled")
+
+    # --- język ------------------------------------------------------------
+
+    def _switch_language(self, language: str) -> None:
+        """Zapis do ustawień (usługa przełączy logi w locie) i przebudowa okna."""
+        self._settings = replace(self._settings, language=language)
+        i18n.set_language(language)
+        self._save_now()
+        # Po zakończeniu obsługi kliknięcia: przełącznik niszczy sam siebie.
+        self._root.after_idle(self._rebuild)
+
+    def _rebuild(self) -> None:
+        for child in self._root.winfo_children():
+            child.destroy()
+        self._sliders.clear()
+        self._describe.clear()
+        self._shown_rows = []
+        self._build()
+        self._show_log_lines(self._log_lines)
+        self._show_status(self._states)
+        self._show_limit()
+        self._show_devices()
 
 
 def main() -> None:

@@ -8,7 +8,8 @@ Jiggler sprawdza datę modyfikacji pliku co sekundę i podmienia ustawienia
 w locie, bez restartu, więc połączenie Bluetooth się nie zrywa.
 
 Plik może zapisać każdy z grupy sudo, dlatego root niczego z niego nie
-wykonuje: czyta tylko liczby i przycina je do bezpiecznych zakresów (LIMITS).
+wykonuje: czyta tylko liczby (przycięte do bezpiecznych zakresów LIMITS)
+i wartości z zamkniętych list (kształt, język).
 """
 
 import json
@@ -18,7 +19,9 @@ import tempfile
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
-from .patterns import LABELS, PATTERNS
+from . import i18n
+from .i18n import DEFAULT_LANGUAGE, LANGUAGES, tr
+from .patterns import PATTERNS, label
 
 log = logging.getLogger(__name__)
 
@@ -33,6 +36,7 @@ class Settings:
     speed: float = 200.0    # prędkość kursora [px/s]
     pattern: str = "square"  # kształt ruchu: klucz z patterns.PATTERNS
     stop_at: float | None = None  # kiedy się wyłączyć (time.time()); None = bez limitu
+    language: str = DEFAULT_LANGUAGE  # język okienka i logów: klucz z i18n.LANGUAGES
 
     @property
     def jitter(self) -> float:
@@ -44,6 +48,7 @@ class Settings:
         values = {
             "pattern": self.pattern if self.pattern in PATTERNS else Settings.pattern,
             "stop_at": float(self.stop_at) if self.stop_at and self.stop_at > 0 else None,
+            "language": self.language if self.language in LANGUAGES else DEFAULT_LANGUAGE,
         }
         for f in fields(self):
             if f.name not in LIMITS:
@@ -54,8 +59,11 @@ class Settings:
         return Settings(**values)
 
     def describe(self) -> str:
-        return (f"{LABELS[self.pattern].lower()} {self.size} px z prędkością {self.speed:.0f} px/s, "
-                f"co ~{self.interval:.0f} s (+/- {self.variance:.0f}%)")
+        shape = label(self.pattern).lower()
+        return tr(f"{shape} {self.size} px at {self.speed:.0f} px/s, "
+                  f"every ~{self.interval:.0f} s (+/- {self.variance:.0f}%)",
+                  f"{shape} {self.size} px z prędkością {self.speed:.0f} px/s, "
+                  f"co ~{self.interval:.0f} s (+/- {self.variance:.0f}%)")
 
 
 # Zakresy (min, max) pól liczbowych: te same dla suwaków w okienku i dla walidacji pliku.
@@ -74,7 +82,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     except FileNotFoundError:
         return Settings()
     except (OSError, ValueError) as e:
-        log.warning("Nie da się odczytać %s (%s), używam domyślnych ustawień", path, e)
+        log.warning(tr("Can't read %s (%s), using default settings",
+                       "Nie da się odczytać %s (%s), używam domyślnych ustawień"), path, e)
         return Settings()
     if not isinstance(data, dict):
         return Settings()
@@ -85,6 +94,8 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
         if f.name in LIMITS and isinstance(value, (int, float)) and not isinstance(value, bool):
             known[f.name] = value
         elif f.name == "pattern" and value in PATTERNS:
+            known[f.name] = value
+        elif f.name == "language" and value in LANGUAGES:
             known[f.name] = value
         elif f.name == "stop_at" and isinstance(value, (int, float)) and not isinstance(value, bool):
             known[f.name] = value
@@ -110,6 +121,8 @@ class SettingsWatcher:
     """Zwraca aktualne ustawienia i wczytuje plik ponownie, gdy się zmienił.
 
     `overrides`: wartości podane w linii poleceń mają pierwszeństwo przed plikiem.
+    Ustawia też język komunikatów (i18n) z pliku, więc logi usługi zmieniają
+    język w locie, razem z okienkiem; już wpis "Nowe ustawienia" jest w nowym.
     """
 
     def __init__(self, path: Path = SETTINGS_FILE, overrides: dict | None = None):
@@ -117,6 +130,7 @@ class SettingsWatcher:
         self._overrides = {k: v for k, v in (overrides or {}).items() if v is not None}
         self._mtime: float | None = None
         self._current = self._read()
+        i18n.set_language(self._current.language)
 
     def current(self) -> Settings:
         return self._current
@@ -128,7 +142,8 @@ class SettingsWatcher:
         new = self._read()
         changed, self._current = new != self._current, new
         if changed:
-            log.info("Nowe ustawienia: %s", new.describe())
+            i18n.set_language(new.language)
+            log.info(tr("New settings: %s", "Nowe ustawienia: %s"), new.describe())
         return changed
 
     def _read(self) -> Settings:

@@ -4,6 +4,7 @@ import re
 from dataclasses import dataclass
 
 from ..bluetooth.sdp import DEVICE_NAME
+from ..i18n import both, tr
 
 
 @dataclass(frozen=True)
@@ -18,42 +19,53 @@ class StatusTracker:
 
     Opiera się na treści komunikatów z hidp.py i bluez.py; jeśli je zmienisz,
     popraw też znaczniki poniżej (pilnuje tego test w tests/test_gui.py).
+    Każdy znacznik ma obie wersje językowe: log mógł powstać przed zmianą języka.
     """
 
-    STARTED = "Czekam"                    # nowy proces jigglera
-    CONNECTED = "Połączono ze slave'em"
-    DISCONNECTED = "Rozłączono"
-    PAIRING_ON = "Tryb parowania"
-    PAIRING_OFF = "Parowanie zakończone"
+    STARTED = both("Waiting for", "Czekam")          # nowy proces jigglera
+    CONNECTED = both("Connected to slave", "Połączono ze slave'em")
+    DISCONNECTED = both("Disconnected", "Rozłączono")
+    PAIRING_ON = both("Pairing mode", "Tryb parowania")
+    PAIRING_OFF = both("Pairing finished", "Parowanie zakończone")
 
     def __init__(self):
         self.connected_to: str | None = None
         self.pairing = False
 
     def feed(self, line: str) -> None:
-        if self.STARTED in line:
+        def has(marker: tuple[str, ...]) -> bool:
+            return any(text in line for text in marker)
+
+        if has(self.STARTED):
             self.connected_to, self.pairing = None, False
-        elif self.CONNECTED in line:
+        elif has(self.CONNECTED):
             self.connected_to = line.rsplit(" ", 1)[-1]
-        elif self.DISCONNECTED in line:
+        elif has(self.DISCONNECTED):
             self.connected_to = None
-        elif self.PAIRING_ON in line:
+        elif has(self.PAIRING_ON):
             self.pairing = True
-        elif self.PAIRING_OFF in line:
+        elif has(self.PAIRING_OFF):
             self.pairing = False
 
     def status(self, states: dict[str, str]) -> Status:
         if not any(is_running(s) for s in states.values()):
             if "failed" in states.values():
-                return Status("Coś poszło nie tak", "Szczegóły znajdziesz w logu poniżej.", "error")
-            return Status("Odpoczywa", "Jiggler jest wyłączony.", "off")
+                return Status(tr("Something went wrong", "Coś poszło nie tak"),
+                              tr("See the log under Details.", "Szczegóły znajdziesz w logu."),
+                              "error")
+            return Status(tr("Resting", "Odpoczywa"),
+                          tr("The jiggler is off.", "Jiggler jest wyłączony."), "off")
         if self.connected_to:
-            return Status("Działa", f"Połączony z {self.connected_to}", "connected")
+            return Status(tr("Working", "Działa"),
+                          tr(f"Connected to {self.connected_to}", f"Połączony z {self.connected_to}"),
+                          "connected")
         if self.pairing:
-            return Status("Parowanie",
-                          f"Na drugim komputerze dodaj urządzenie Bluetooth „{DEVICE_NAME}”.",
+            return Status(tr("Pairing", "Parowanie"),
+                          tr(f"On the other computer, add the Bluetooth device “{DEVICE_NAME}”.",
+                             f"Na drugim komputerze dodaj urządzenie Bluetooth „{DEVICE_NAME}”."),
                           "pairing")
-        return Status("Szuka połączenia", "Czekam na drugi komputer…", "waiting")
+        return Status(tr("Looking for a connection", "Szuka połączenia"),
+                      tr("Waiting for the other computer…", "Czekam na drugi komputer…"), "waiting")
 
 
 def is_running(unit_state: str) -> bool:
@@ -96,12 +108,14 @@ def compact_log_line(line: str) -> str:
 
 
 def format_interval(seconds: float) -> str:
-    """12 -> "co 12 s", 150 -> "co 2 min 30 s", 300 -> "co 5 min"."""
+    """12 -> "every 12 s", 150 -> "every 2 min 30 s"; po polsku "co 12 s"."""
     seconds = round(seconds)
     if seconds < 60:
-        return f"co {seconds} s"
-    minutes, rest = divmod(seconds, 60)
-    return f"co {minutes} min" + (f" {rest} s" if rest else "")
+        amount = f"{seconds} s"
+    else:
+        minutes, rest = divmod(seconds, 60)
+        amount = f"{minutes} min" + (f" {rest} s" if rest else "")
+    return tr(f"every {amount}", f"co {amount}")
 
 
 def round_interval(seconds: float) -> float:

@@ -20,6 +20,8 @@ import logging
 import shutil
 import subprocess
 
+from .i18n import tr
+
 log = logging.getLogger(__name__)
 
 
@@ -40,17 +42,20 @@ class SleepInhibitor:
 
     def __enter__(self) -> "SleepInhibitor":
         if shutil.which("systemd-inhibit") is None:
-            log.warning("Brak systemd-inhibit: nie mogę zablokować usypiania mastera")
+            log.warning(tr("systemd-inhibit is missing: can't keep the master from sleeping",
+                           "Brak systemd-inhibit: nie mogę zablokować usypiania mastera"))
             return self
         self._process = subprocess.Popen([
             "systemd-inhibit",
             f"--what={self._what}",
             "--who=jiggler",
-            "--why=Mouse jiggler musi działać, gdy master jest bezczynny",
+            "--why=" + tr("The mouse jiggler must keep working while the master is idle",
+                          "Mouse jiggler musi działać, gdy master jest bezczynny"),
             "--mode=block",
             "sleep", "infinity",
         ])
-        log.info("Blokada usypiania mastera aktywna (%s)", self._what)
+        log.info(tr("Master sleep inhibitor active (%s)", "Blokada usypiania mastera aktywna (%s)"),
+                 self._what)
         return self
 
     def __exit__(self, *exc) -> None:
@@ -58,4 +63,4 @@ class SleepInhibitor:
             return
         self._process.terminate()
         self._process.wait(timeout=5)
-        log.info("Blokada usypiania zdjęta")
+        log.info(tr("Sleep inhibitor released", "Blokada usypiania zdjęta"))

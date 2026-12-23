@@ -3,7 +3,7 @@
 # albo ręcznie: sudo systemctl start|stop jiggler
 
 [Unit]
-Description=Jiggler: mysz Bluetooth dla slave'a
+Description=Jiggler: Bluetooth mouse for the slave
 After=bluetooth.service
 Requires=bluetooth.service
 Conflicts=jiggler-pair.service

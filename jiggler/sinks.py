@@ -8,6 +8,7 @@ import logging
 from typing import Protocol
 
 from . import hid
+from .i18n import tr
 from .patterns import Move
 
 log = logging.getLogger(__name__)
@@ -37,6 +38,6 @@ class LogSink:
     """Udawane ujście: tylko loguje ruchy. Do testów bez Bluetootha i bez roota."""
 
     def send(self, move: Move) -> bool:
-        log.info("[dry-run] ruch dx=%+d dy=%+d  raport=%s",
+        log.info(tr("[dry-run] move dx=%+d dy=%+d  report=%s", "[dry-run] ruch dx=%+d dy=%+d  raport=%s"),
                  move.dx, move.dy, hid.encode_report(move.dx, move.dy).hex(" "))
         return True

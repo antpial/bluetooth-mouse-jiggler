@@ -3,12 +3,12 @@
 # Po zmianach w kodzie uruchom ponownie, żeby zaktualizować /opt/jiggler.
 set -euo pipefail
 
-[[ $EUID -eq 0 ]] || { echo "Uruchom przez sudo: sudo ./install.sh" >&2; exit 1; }
+[[ $EUID -eq 0 ]] || { echo "Run with sudo: sudo ./install.sh" >&2; exit 1; }
 SRC="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 PREFIX=/opt/jiggler
 DROPIN=/etc/systemd/system/bluetooth.service.d/bluetooth-noinput.conf
 
-echo "==> Kod programu -> $PREFIX (właściciel: root, tylko do odczytu)"
+echo "==> Program code -> $PREFIX (owner: root, read-only)"
 # Usługa działa jako root, więc jej kod nie może leżeć w katalogu, który
 # zwykły użytkownik może zmienić (inaczej byłaby to furtka do roota).
 rm -rf "$PREFIX"
@@ -18,10 +18,10 @@ find "$PREFIX" -name __pycache__ -prune -exec rm -rf {} +
 chown -R root:root "$PREFIX"
 chmod -R u=rwX,go=rX "$PREFIX"
 
-echo "==> Katalog stanu /var/lib/jiggler (zapamiętany adres slave'a)"
+echo "==> State directory /var/lib/jiggler (remembered slave address)"
 install -d -m 755 /var/lib/jiggler
 
-echo "==> Ustawienia /etc/jiggler (zapis dla grupy sudo, czyli dla okienka)"
+echo "==> Settings /etc/jiggler (writable by the sudo group, i.e. by the window)"
 # setgid (2775): nowe pliki dziedziczą grupę sudo, więc okienko może je podmieniać.
 install -d -m 2775 -o root -g sudo /etc/jiggler
 if [[ ! -f /etc/jiggler/settings.json ]]; then
@@ -30,7 +30,7 @@ fi
 chown root:sudo /etc/jiggler/settings.json
 chmod 664 /etc/jiggler/settings.json
 
-echo "==> Usługi systemd, reguła polkit, skrót w menu aplikacji"
+echo "==> systemd services, polkit rule, application menu shortcut"
 install -m 644 "$SRC/systemd/jiggler.service" "$SRC/systemd/jiggler-pair.service" /etc/systemd/system/
 install -m 644 "$SRC/polkit/50-jiggler.rules" /etc/polkit-1/rules.d/
 install -m 644 "$SRC/desktop/jiggler.desktop" /usr/share/applications/
@@ -39,7 +39,7 @@ gtk-update-icon-cache -q /usr/share/icons/hicolor 2>/dev/null || true
 
 bluetooth_changed=0
 if ! cmp -s "$SRC/systemd/bluetooth-noinput.conf" "$DROPIN"; then
-    echo "==> bluetoothd bez wtyczki input"
+    echo "==> bluetoothd without the input plugin"
     install -D -m 644 "$SRC/systemd/bluetooth-noinput.conf" "$DROPIN"
     bluetooth_changed=1
 fi
@@ -50,4 +50,4 @@ if (( bluetooth_changed )); then
 fi
 systemctl try-restart jiggler.service jiggler-pair.service
 
-echo "Gotowe. Uruchom aplikację 'Jiggler' z menu albo: python3 -m jiggler.gui (w $PREFIX)"
+echo "Done. Start the 'Jiggler' app from the menu or: python3 -m jiggler.gui (in $PREFIX)"

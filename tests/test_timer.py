@@ -7,6 +7,8 @@ from jiggler.jiggler import Jiggler
 from jiggler.settings import Settings
 from jiggler.timer import format_remaining, format_stop_at, next_clock_time, parse_duration
 
+from . import in_language
+
 
 class ParseDurationTest(unittest.TestCase):
     def test_accepted_forms(self):
@@ -46,8 +48,17 @@ class FormatTest(unittest.TestCase):
 
     def test_stop_at_mentions_tomorrow(self):
         now = datetime(2026, 12, 23, 22, 0).timestamp()
-        self.assertEqual(format_stop_at(now + 3600, now), "o 23:00 (za 1 h)")
-        self.assertEqual(format_stop_at(now + 9 * 3600, now), "jutro o 07:00 (za 9 h)")
+        self.assertEqual(format_stop_at(now + 3600, now), "at 23:00 (in 1 h)")
+        self.assertEqual(format_stop_at(now + 9 * 3600, now), "tomorrow at 07:00 (in 9 h)")
+        with in_language("pl"):
+            self.assertEqual(format_stop_at(now + 3600, now), "o 23:00 (za 1 h)")
+            self.assertEqual(format_stop_at(now + 9 * 3600, now), "jutro o 07:00 (za 9 h)")
+
+    def test_errors_follow_language(self):
+        with self.assertRaisesRegex(ValueError, "No such time"):
+            next_clock_time("25:00", datetime(2026, 12, 23, 15, 0))
+        with in_language("pl"), self.assertRaisesRegex(ValueError, "Nie ma takiej godziny"):
+            next_clock_time("25:00", datetime(2026, 12, 23, 15, 0))
 
 
 class FakeClock:

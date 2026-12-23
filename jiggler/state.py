@@ -8,6 +8,8 @@ import logging
 import re
 from pathlib import Path
 
+from .i18n import tr
+
 log = logging.getLogger(__name__)
 
 HOST_FILE = Path("/var/lib/jiggler/host")
@@ -28,6 +30,7 @@ def save_host(host: str) -> None:
     try:
         HOST_FILE.parent.mkdir(parents=True, exist_ok=True)
         HOST_FILE.write_text(host.upper() + "\n")
-        log.info("Zapamiętano slave'a %s", host)
+        log.info(tr("Remembered slave %s", "Zapamiętano slave'a %s"), host)
     except OSError as e:
-        log.warning("Nie udało się zapamiętać adresu slave'a: %s", e)
+        log.warning(tr("Couldn't remember the slave's address: %s",
+                       "Nie udało się zapamiętać adresu slave'a: %s"), e)

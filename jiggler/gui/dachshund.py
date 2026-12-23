@@ -49,6 +49,8 @@ class Dachshund(tk.Canvas):
     # --- pętla animacji ---------------------------------------------------
 
     def _animate(self) -> None:
+        if not self.winfo_exists():  # okno przebudowane (np. zmiana języka): koniec pętli
+            return
         now = time.monotonic()
         since = None if self._clicked_at is None else now - self._clicked_at
         if since is not None and since > HEART_LIFE_S:

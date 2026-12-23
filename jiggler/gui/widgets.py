@@ -293,6 +293,8 @@ class Pebble(tk.Canvas):
         self._color, self._breathing = color, breathing
 
     def _animate(self) -> None:
+        if not self.winfo_exists():  # okno przebudowane (np. zmiana języka): koniec pętli
+            return
         self._phase = (self._phase + 0.08) % (2 * math.pi) if self._breathing else 0.0
         c = self.SIZE / 2
         halo = 22 + (4 * (1 + math.sin(self._phase)) / 2 if self._breathing else 0)
@@ -306,16 +308,22 @@ class Pebble(tk.Canvas):
 
 
 class LeafHeader(tk.Canvas):
-    """Nagłówek: tytuł i podtytuł, a po prawej gałązka z liśćmi."""
+    """Nagłówek: tytuł i podtytuł, a po prawej gałązka z liśćmi.
+
+    `corner`: opcjonalny widżet (dziecko nagłówka) stawiany na lewo od gałązki.
+    """
 
     def __init__(self, parent, title: str, subtitle: str, fonts: theme.Fonts):
         super().__init__(parent, bg=parent["bg"], highlightthickness=0, height=96)
         self._title, self._subtitle, self._fonts = title, subtitle, fonts
+        self.corner: tk.Widget | None = None
         self.bind("<Configure>", lambda e: self._redraw())
 
     def _redraw(self) -> None:
         self.delete("all")
         w = self.winfo_width()
+        if self.corner is not None:
+            self.create_window(w - 150, 50, anchor="e", window=self.corner)
         self.create_text(24, 40, text=self._title, anchor="w",
                          fill=theme.INK, font=self._fonts.title)
         self.create_text(24, 70, text=self._subtitle, anchor="w",
@@ -330,3 +338,37 @@ class LeafHeader(tk.Canvas):
                   ((w - 40, 16), 85, theme.MOSS), ((w - 26, 12), 25, theme.LEAF_OLIVE)]
         for (x, y), angle, color in leaves:
             leaf(self, x, y, 26, 13, angle, color)
+
+
+class LanguageSwitch(tk.Canvas):
+    """Dwa kamyki obok siebie: wybrany język "zarasta mchem", drugi jest szałwiowy."""
+
+    PAD_X, HEIGHT, GAP = 12, 28, 4
+
+    def __init__(self, parent, languages: dict[str, str], current: str,
+                 on_change: Callable[[str], None], font):
+        self._codes = list(languages)
+        self._current, self._on_change, self._font = current, on_change, font
+        self._width = max(font.measure(code.upper()) for code in self._codes) + 2 * self.PAD_X
+        total = len(self._codes) * (self._width + self.GAP) - self.GAP
+        super().__init__(parent, bg=parent["bg"], highlightthickness=0,
+                         width=total, height=self.HEIGHT, cursor="hand2")
+        self.bind("<ButtonRelease-1>", self._click)
+        self._redraw()
+
+    def _click(self, event) -> None:
+        index = int(event.x // (self._width + self.GAP))
+        if 0 <= index < len(self._codes) and self._codes[index] != self._current:
+            self._current = self._codes[index]
+            self._redraw()
+            self._on_change(self._current)
+
+    def _redraw(self) -> None:
+        self.delete("all")
+        for i, code in enumerate(self._codes):
+            x0 = i * (self._width + self.GAP)
+            selected = code == self._current
+            rounded_rect(self, x0, 1, x0 + self._width, self.HEIGHT - 1, 12,
+                         fill=theme.MOSS if selected else theme.SAGE, outline="")
+            self.create_text(x0 + self._width / 2, self.HEIGHT / 2, text=code.upper(),
+                             font=self._font, fill="white" if selected else theme.INK)

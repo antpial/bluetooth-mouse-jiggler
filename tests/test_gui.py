@@ -7,6 +7,8 @@ from jiggler.gui.model import (Device, StatusTracker, compact_log_line, format_i
                                parse_paired)
 from jiggler.gui.system import UNIT_PAIR, UNIT_RUN
 
+from . import in_language
+
 SOURCES = Path(__file__).parent.parent / "jiggler" / "bluetooth"
 ON = {UNIT_RUN: "active", UNIT_PAIR: "inactive"}
 
@@ -16,10 +18,28 @@ class StatusTrackerTest(unittest.TestCase):
         code = (SOURCES / "hidp.py").read_text() + (SOURCES / "bluez.py").read_text()
         for marker in (StatusTracker.STARTED, StatusTracker.CONNECTED, StatusTracker.DISCONNECTED,
                        StatusTracker.PAIRING_ON, StatusTracker.PAIRING_OFF):
-            with self.subTest(marker=marker):
-                self.assertIn(marker, code)
+            for text in marker:  # obie wersje językowe
+                with self.subTest(marker=text):
+                    self.assertIn(text, code)
 
-    def test_connection_lifecycle(self):
+    def test_connection_lifecycle_in_english(self):
+        t = StatusTracker()
+        t.feed("... INFO jiggler.bluetooth.hidp: Waiting for slave AA:BB:CC:DD:EE:FF (or dialing it myself)")
+        self.assertEqual(t.status(ON).tone, "waiting")
+        t.feed("... INFO jiggler.bluetooth.hidp: Connected to slave AA:BB:CC:DD:EE:FF")
+        self.assertEqual(t.status(ON).tone, "connected")
+        self.assertEqual(t.connected_to, "AA:BB:CC:DD:EE:FF")
+        t.feed("... WARNING jiggler.bluetooth.hidp: Disconnected: slave disconnected")
+        self.assertEqual(t.status(ON).tone, "waiting")
+
+    def test_status_text_follows_language(self):
+        t = StatusTracker()
+        off = {UNIT_RUN: "inactive", UNIT_PAIR: "inactive"}
+        self.assertEqual(t.status(off).title, "Resting")
+        with in_language("pl"):
+            self.assertEqual(t.status(off).title, "Odpoczywa")
+
+    def test_connection_lifecycle_in_polish(self):
         t = StatusTracker()
         t.feed("... INFO jiggler.bluetooth.hidp: Czekam na slave'a AA:BB:CC:DD:EE:FF")
         self.assertEqual(t.status(ON).tone, "waiting")
@@ -48,9 +68,12 @@ class ParsePairedTest(unittest.TestCase):
 
 class FormatIntervalTest(unittest.TestCase):
     def test_human_readable_intervals(self):
-        self.assertEqual(format_interval(12), "co 12 s")
-        self.assertEqual(format_interval(150), "co 2 min 30 s")
-        self.assertEqual(format_interval(300), "co 5 min")
+        self.assertEqual(format_interval(12), "every 12 s")
+        self.assertEqual(format_interval(150), "every 2 min 30 s")
+        with in_language("pl"):
+            self.assertEqual(format_interval(12), "co 12 s")
+            self.assertEqual(format_interval(150), "co 2 min 30 s")
+            self.assertEqual(format_interval(300), "co 5 min")
 
 
 class CompactLogLineTest(unittest.TestCase):

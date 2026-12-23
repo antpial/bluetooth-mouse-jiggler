@@ -9,6 +9,7 @@ import subprocess
 import threading
 from pathlib import Path
 
+from ..i18n import tr
 from .model import Device, parse_paired
 
 UNIT_RUN = "jiggler.service"
@@ -34,7 +35,7 @@ class ServiceControl:
         result = subprocess.run(["systemctl", verb, *units], capture_output=True, text=True)
         if result.returncode == 0:
             return None
-        return result.stderr.strip() or f"kod wyjścia {result.returncode}"
+        return result.stderr.strip() or tr(f"exit code {result.returncode}", f"kod wyjścia {result.returncode}")
 
 
 class PairedDevices:

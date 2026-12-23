@@ -22,10 +22,6 @@ The target computer (**slave**) sees an ordinary Bluetooth mouse called
 no admin rights. You pair the mouse like any other. All the work is done
 by the Linux laptop (**master**).
 
-> [!NOTE]
-> The app's interface, log messages and code comments are in Polish.
-> Button names are given below in Polish with an English translation.
-
 ## Contents
 
 - [Features](#features)
@@ -58,6 +54,9 @@ by the Linux laptop (**master**).
   laptop screen without scrolling. It has on/off, run time, shape and rhythm,
   pairing of new devices, a list of paired devices and a live log.
   Below the run time card sits a dachshund 🐕 that is worth clicking.
+- **English or Polish.** The window, the logs and `--help` are in English by
+  default; one click on **EN / PL** in the window's header switches everything,
+  including the logs of the running service.
 - **Reconnects by itself.** The master remembers the slave and reconnects
   after the slave sleeps or goes out of range.
 - **The master won't fall asleep** from inactivity, although its screen may still blank.
@@ -135,34 +134,35 @@ Run `sudo ./install.sh` again after changing the code. Remove everything with
 Start **Jiggler** from the application menu, or run `python3 -m jiggler.gui`
 in `/opt/jiggler`.
 
-1. Click **Sparuj nowe urządzenie** (Pair a new device).
+1. Click **Pair a new device**.
 2. On the slave, open the Bluetooth settings, choose "Add device"
    and click **Wireless Optical Mouse**.
 3. Once connected, the master turns off its visibility and remembers the slave.
-   From then on, **Włącz** (Turn on) is all you need.
+   From then on, **Turn on** is all you need.
 
 The window has two columns:
 
 | Left: what and when | Right: how |
 |---|---|
-| Connection status, **Włącz / Wyłącz** (Turn on / off), **Sparuj nowe urządzenie** (Pair) | Movement shape: eight tiles with a preview |
-| **Czas działania** (Run time): no limit, 30 min, 1 h, 2 h, 4 h or "do godziny" (until, e.g. `17:30`) | Sliders: frequency, pause randomness, size and speed |
+| Connection status, **Turn on / Turn off**, **Pair a new device** | Movement shape: eight tiles with a preview |
+| **Run time:** no limit, 30 min, 1 h, 2 h, 4 h or **Until** a time of day (e.g. `17:30`) | Sliders: frequency, pause randomness, size and speed |
 
 - Choosing a run time turns the jiggler on right away. Below the buttons you
-  can see when it will stop, e.g. "Wyłączy się o 17:30 (za 1 h 12 min)"
-  (stops at 17:30, in 1 h 12 min). Turning it off manually clears the limit.
+  can see when it will stop, e.g. "Will stop at 17:30 (in 1 h 12 min)".
+  Turning it off manually clears the limit.
 - Shape and rhythm changes apply immediately, without dropping the connection.
-  "Przywróć domyślne" (Restore defaults) doesn't touch the run time.
-- The list of paired devices and the log are under "Szczegóły" (Details),
-  below both columns.
+  "Restore defaults" doesn't touch the run time or the language.
+- The list of paired devices and the log are under "Details", below both columns.
+- **EN / PL** in the header switches the language. The choice is saved, and the
+  running service switches its log messages within a second.
 - **Closing the window turns the jiggler off** and clears the limit;
   minimizing it does not.
 
 ### Terminal
 
 ```bash
-sudo systemctl start jiggler          # same as "Włącz" (Turn on)
-sudo systemctl start jiggler-pair     # same as "Sparuj" (Pair)
+sudo systemctl start jiggler          # same as "Turn on"
+sudo systemctl start jiggler-pair     # same as "Pair a new device"
 journalctl -u jiggler -u jiggler-pair -f
 ```
 
@@ -191,6 +191,7 @@ python3 -m jiggler --dry-run -i 5 -j 0         # no Bluetooth, no root: moves go
 | `--dry-run` | no hardware: only log the moves | |
 
 Movement options given in the terminal take precedence over the window's settings.
+The terminal uses the language chosen in the window (English until you pick Polish).
 Full list: `python3 -m jiggler --help`.
 
 ## Master sleep
@@ -226,8 +227,8 @@ After waking up, the master reconnects to the slave by itself.
 <summary><b>Slave: "Can't connect"</b></summary>
 
 - **After pairing again:** the slave removed the pairing but the master still
-  remembers the old key. In the window, under "Szczegóły" (Details), select the
-  device and click **Zapomnij wybrane** (Forget selected), or run
+  remembers the old key. In the window, under "Details", select the
+  device and click **Forget selected**, or run
   `bluetoothctl remove <address>`, then pair again.
 - **When clicking "Connect" on the slave:** you don't need to. The mouse
   initiates the connection, so the master connects by itself within about 10 s
@@ -235,7 +236,7 @@ After waking up, the master reconnects to the slave by itself.
 </details>
 
 <details>
-<summary><b>"Kanał L2CAP 0x11 jest zajęty" (L2CAP channel 0x11 is busy)</b></summary>
+<summary><b>"L2CAP channel 0x11 is busy"</b></summary>
 
 Another jiggler is already running, or bluetoothd has the `input` plugin enabled.
 `sudo ./install.sh` installs the right configuration and restarts bluetoothd.
@@ -253,8 +254,8 @@ length (see `jiggler/patterns.py`).
 <summary><b>The jiggler turned itself off</b></summary>
 
 Most likely the run time is up. The log (`journalctl -u jiggler`) then shows
-"Czas minął: wyłączam się zgodnie z ustawionym limitem" (time is up: stopping
-as the limit says). Turning it on again starts it without a limit.
+"Time is up: stopping as the time limit says". Turning it on again starts it
+without a limit.
 </details>
 
 <details>
@@ -272,6 +273,7 @@ jiggler/
 ├── hid.py            HID mouse descriptor and the 4-byte report
 ├── patterns.py       movement shapes → equal axis-aligned steps
 ├── settings.py       settings shared by the window and the service, live reload
+├── i18n.py           English / Polish messages: tr("Connected", "Połączono")
 ├── jiggler.py        loop: a pause with random deviation, then a shape
 ├── timer.py          run time: "for 2 h" or "until 17:30"
 ├── sinks.py          where moves go: Bluetooth or the log (--dry-run)
@@ -296,13 +298,14 @@ tests/                tests (no hardware needed)
 ```
 
 The code is written to be read: every module starts with an explanation of
-**why** it works the way it does. Comments and messages are in Polish.
+**why** it works the way it does. Code comments are in Polish; every message
+the user sees has an English and a Polish version side by side, in `tr(en, pl)`.
 A good reading order is the order of the list above.
 
 ## Development
 
 ```bash
-python3 -m unittest -v                  # tests: HID reports, shapes, settings, time limit, HIDP, SDP, window
+python3 -m unittest -v                  # tests: HID reports, shapes, settings, time limit, languages, HIDP, SDP, window
 python3 -m jiggler --dry-run -i 5 -j 0  # the loop without Bluetooth
 python3 -m jiggler.gui                  # the window from the project directory
 ```

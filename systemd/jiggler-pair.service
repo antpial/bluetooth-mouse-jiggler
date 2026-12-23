@@ -2,7 +2,7 @@
 # widoczny i dalej działa jak zwykły jiggler. Wyklucza się z jiggler.service.
 
 [Unit]
-Description=Jiggler: parowanie nowego slave'a
+Description=Jiggler: pairing a new slave
 After=bluetooth.service
 Requires=bluetooth.service
 Conflicts=jiggler.service

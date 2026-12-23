@@ -12,6 +12,7 @@ import logging
 from contextlib import ExitStack
 from typing import Callable
 
+from ..i18n import tr
 from .hidp import BluetoothError, BluetoothHidLink
 
 __all__ = ["BluetoothError", "BluetoothMouse"]
@@ -33,9 +34,9 @@ class BluetoothMouse:
             # Import dopiero tutaj: tryb --dry-run nie potrzebuje D-Bus.
             from .bluez import BluezSession
         except ImportError as e:
-            raise BluetoothError(
-                f"Brak bibliotek D-Bus ({e.name}): sudo apt install python3-dbus python3-gi"
-            ) from e
+            raise BluetoothError(tr(
+                f"D-Bus libraries are missing ({e.name}): sudo apt install python3-dbus python3-gi",
+                f"Brak bibliotek D-Bus ({e.name}): sudo apt install python3-dbus python3-gi")) from e
         from .sdp import build_service_record
 
         # Gniazda L2CAP otwieramy przed rejestracją w BlueZ, żeby od razu
@@ -54,10 +55,12 @@ class BluetoothMouse:
         """Nie pamiętamy slave'a: próbujemy po kolei każdego sparowanego."""
         paired = self._session.paired_addresses()
         if paired:
-            log.info("Nie pamiętam slave'a, próbuję sparowanych: %s", ", ".join(paired))
+            log.info(tr("No remembered slave, trying the paired ones: %s",
+                        "Nie pamiętam slave'a, próbuję sparowanych: %s"), ", ".join(paired))
             link.set_fallback_hosts(paired)
         else:
-            log.warning("Brak sparowanych urządzeń: najpierw sparuj slave'a")
+            log.warning(tr("No paired devices: pair a slave first",
+                           "Brak sparowanych urządzeń: najpierw sparuj slave'a"))
 
     def _connected(self, host: str) -> None:
         # Pierwsze połączenie kończy parowanie: nikt więcej nie powinien się sparować.

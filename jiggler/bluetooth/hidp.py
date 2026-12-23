@@ -21,6 +21,7 @@ import time
 from typing import Callable
 
 from .. import hid
+from ..i18n import tr
 from .sdp import PSM_CONTROL, PSM_INTERRUPT
 
 log = logging.getLogger(__name__)
@@ -108,13 +109,16 @@ def _listen(psm: int, wait: float = 5.0) -> socket.socket:
                 time.sleep(0.25)
                 continue
             if e.errno == errno.EADDRINUSE:
-                raise BluetoothError(
+                raise BluetoothError(tr(
+                    f"L2CAP channel {psm:#x} is busy. Usually another jiggler is already\n"
+                    "running (the jiggler or jiggler-pair service) or bluetoothd has the\n"
+                    "'input' plugin enabled (sudo ./install.sh fixes that).",
                     f"Kanał L2CAP {psm:#x} jest zajęty. Zwykle oznacza to, że działa już inny\n"
                     "jiggler (usługa jiggler albo jiggler-pair) albo bluetoothd ma włączoną\n"
-                    "wtyczkę 'input' (naprawia to sudo ./install.sh)."
-                ) from e
+                    "wtyczkę 'input' (naprawia to sudo ./install.sh).")) from e
             if e.errno == errno.EACCES:
-                raise BluetoothError("Brak uprawnień do kanałów L2CAP: uruchom przez sudo") from e
+                raise BluetoothError(tr("No permission for the L2CAP channels: run with sudo",
+                                        "Brak uprawnień do kanałów L2CAP: uruchom przez sudo")) from e
             raise
 
 
@@ -161,15 +165,17 @@ class BluetoothHidLink:
         self._interrupt_server = _listen(PSM_INTERRUPT)
         self._thread.start()
         if self._host:
-            log.info("Czekam na slave'a %s (albo łączę się z nim sam)", self._host)
+            log.info(tr("Waiting for slave %s (or dialing it myself)",
+                        "Czekam na slave'a %s (albo łączę się z nim sam)"), self._host)
         else:
-            log.info("Czekam, aż slave połączy się z myszą Bluetooth")
+            log.info(tr("Waiting for a slave to connect to the Bluetooth mouse",
+                        "Czekam, aż slave połączy się z myszą Bluetooth"))
         return self
 
     def __exit__(self, *exc) -> None:
         self._stop.set()
         self._thread.join(timeout=10)
-        self._drop("zamykanie programu")
+        self._drop(tr("program is closing", "zamykanie programu"))
         self._control_server.close()
         self._interrupt_server.close()
 
@@ -188,7 +194,7 @@ class BluetoothHidLink:
             conn.interrupt.send(bytes([DATA_INPUT]) + report)
             return True
         except OSError as e:
-            self._drop(f"błąd wysyłania: {e}")
+            self._drop(tr(f"send error: {e}", f"błąd wysyłania: {e}"))
             return False
 
     # --- wątek w tle ------------------------------------------------------
@@ -224,7 +230,8 @@ class BluetoothHidLink:
                     # Host może tu przysłać raport wyjściowy (mysz go ignoruje);
                     # ważne jest tylko wykrycie rozłączenia.
                     if self._recv(conn.interrupt) == b"":
-                        self._drop("slave rozłączył kanał interrupt")
+                        self._drop(tr("slave closed the interrupt channel",
+                                      "slave rozłączył kanał interrupt"))
 
             if self._conn is None and pending is None:
                 self._maybe_reconnect()
@@ -234,10 +241,11 @@ class BluetoothHidLink:
         if message is None:
             return
         if message == b"":
-            self._drop("slave się rozłączył")
+            self._drop(tr("slave disconnected", "slave się rozłączył"))
             return
         if ControlChannel.is_unplug(message):
-            self._drop("slave usunął parowanie (virtual cable unplug)")
+            self._drop(tr("slave removed the pairing (virtual cable unplug)",
+                          "slave usunął parowanie (virtual cable unplug)"))
             return
         reply = self._control.handle(message)
         log.debug("control <- %s  -> %s", message.hex(), reply.hex() if reply else "-")
@@ -245,7 +253,7 @@ class BluetoothHidLink:
             try:
                 conn.control.send(reply)
             except OSError as e:
-                self._drop(f"błąd kanału control: {e}")
+                self._drop(tr(f"control channel error: {e}", f"błąd kanału control: {e}"))
 
     def _maybe_reconnect(self) -> None:
         """Mysz BT sama inicjuje połączenie: host (np. Windows) zwykle tylko na nie czeka."""
@@ -273,7 +281,7 @@ class BluetoothHidLink:
             interrupt.settimeout(5.0)
             interrupt.connect((host, PSM_INTERRUPT))
         except OSError as e:
-            log.debug("Połączenie z %s nieudane: %s", host, e)
+            log.debug(tr("Connecting to %s failed: %s", "Połączenie z %s nieudane: %s"), host, e)
             for s in (interrupt, control):
                 if s:
                     s.close()
@@ -286,19 +294,20 @@ class BluetoothHidLink:
         with self._lock:
             self._conn = conn
         self._host = conn.host
-        log.info("Połączono ze slave'em %s", conn.host)
+        log.info(tr("Connected to slave %s", "Połączono ze slave'em %s"), conn.host)
         if self._on_connected:
             try:
                 self._on_connected(conn.host)
             except Exception:
-                log.exception("Błąd w obsłudze nowego połączenia")
+                log.exception(tr("Error while handling a new connection",
+                                 "Błąd w obsłudze nowego połączenia"))
 
     def _drop(self, reason: str) -> None:
         with self._lock:
             conn, self._conn = self._conn, None
         if conn:
             conn.close()
-            log.warning("Rozłączono: %s", reason)
+            log.warning(tr("Disconnected: %s", "Rozłączono: %s"), reason)
 
     @staticmethod
     def _recv(sock: socket.socket) -> bytes | None:

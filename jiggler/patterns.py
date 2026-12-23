@@ -18,6 +18,8 @@ import random
 from dataclasses import dataclass
 from typing import Callable
 
+from .i18n import tr
+
 STEP_PX = 4  # długość jednego kroku; prędkość reguluje przerwa między krokami
 
 Point = tuple[float, float]
@@ -165,18 +167,24 @@ PATTERNS: dict[str, Pattern] = {
     "wander": wander,
 }
 
-LABELS: dict[str, str] = {
-    "square": "Kwadrat",
-    "circle": "Koło",
-    "heart": "Serce",
-    "star": "Gwiazda",
-    "infinity": "Ósemka",
-    "penis": "Siusiak",
-    "nudge": "Drgnięcie",
-    "wander": "Błądzenie",
+# Nazwy w okienku i w logach: (angielska, polska), patrz i18n.py.
+LABELS: dict[str, tuple[str, str]] = {
+    "square": ("Square", "Kwadrat"),
+    "circle": ("Circle", "Koło"),
+    "heart": ("Heart", "Serce"),
+    "star": ("Star", "Gwiazda"),
+    "infinity": ("Figure eight", "Ósemka"),
+    "penis": ("Willy", "Siusiak"),
+    "nudge": ("Nudge", "Drgnięcie"),
+    "wander": ("Wander", "Błądzenie"),
 }
 
 TRACED = ("circle", "heart", "star", "infinity", "penis")  # rysowane _trace(): tylko kroki osiowe
+
+
+def label(name: str) -> str:
+    """Nazwa kształtu w bieżącym języku."""
+    return tr(*LABELS[name])
 
 
 def preview(name: str, size: int = 400) -> list[Point]:
