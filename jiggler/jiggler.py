@@ -1,6 +1,6 @@
 """Główna pętla: co jakiś czas wykonaj wzorzec ruchu.
 
-Ustawienia (przerwa, losowość, wielkość, prędkość) pobiera przy każdym
+Ustawienia (kształt, przerwa, losowość, wielkość, prędkość) pobiera przy każdym
 kroku od SettingsWatcher, więc zmiany z okienka działają od razu: także
 w trakcie długiej przerwy, bo ta jest przeliczana, gdy ustawienia się zmienią.
 """
@@ -10,7 +10,7 @@ import random
 import threading
 import time
 
-from .patterns import STEP_PX, Pattern
+from .patterns import PATTERNS, STEP_PX
 from .settings import Settings, SettingsWatcher
 from .sinks import MouseSink
 
@@ -20,10 +20,9 @@ SETTINGS_POLL_S = 1.0
 
 
 class Jiggler:
-    def __init__(self, sink: MouseSink, pattern: Pattern, settings: SettingsWatcher,
+    def __init__(self, sink: MouseSink, settings: SettingsWatcher,
                  rng: random.Random | None = None):
         self._sink = sink
-        self._pattern = pattern
         self._settings = settings
         self._rng = rng or random.Random()
         # Event zamiast time.sleep(): stop() przerywa czekanie natychmiast.
@@ -57,7 +56,7 @@ class Jiggler:
 
     def _jiggle_once(self, s: Settings) -> None:
         step_delay = STEP_PX / s.speed  # prędkość [px/s] = krok [px] / przerwa [s]
-        moves = self._pattern(self._rng, s.size)
+        moves = PATTERNS[s.pattern](self._rng, s.size)
         delivered = 0
         for move in moves:
             if self._stop.is_set():

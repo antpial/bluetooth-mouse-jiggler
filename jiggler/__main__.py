@@ -40,8 +40,8 @@ def parse_args(argv: list[str] | None = None) -> argparse.Namespace:
                    help=f"prędkość kursora w px/s (domyślnie {d.speed:.0f})")
     p.add_argument("--settings", type=Path, default=settings.SETTINGS_FILE,
                    help=f"plik ustawień (domyślnie {settings.SETTINGS_FILE})")
-    p.add_argument("-p", "--pattern", choices=sorted(PATTERNS), default="square",
-                   help="wzorzec ruchu (domyślnie square)")
+    p.add_argument("-p", "--pattern", choices=list(PATTERNS),
+                   help=f"kształt ruchu (domyślnie {d.pattern})")
     p.add_argument("--pair", action="store_true",
                    help="tryb parowania: master widoczny i akceptuje nowego slave'a")
     p.add_argument("--bt-host", metavar="ADRES",
@@ -88,8 +88,8 @@ def main(argv: list[str] | None = None) -> int:
             sink = make_sink(args, stack)
             watcher = settings.SettingsWatcher(args.settings, overrides={
                 "interval": args.interval, "variance": args.variance,
-                "size": args.size, "speed": args.speed})
-            jiggler = Jiggler(sink, PATTERNS[args.pattern], watcher)
+                "size": args.size, "speed": args.speed, "pattern": args.pattern})
+            jiggler = Jiggler(sink, watcher)
 
             # Ctrl+C i `systemctl stop` kończą pętlę łagodnie, a ExitStack sprząta
             # wszystko w odwrotnej kolejności: połączenie Bluetooth, blokada usypiania.

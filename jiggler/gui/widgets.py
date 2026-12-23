@@ -224,6 +224,60 @@ class LeafSlider(tk.Canvas):
                          fill=theme.PAPER, outline=theme.MOSS, width=3)
 
 
+class ShapePicker(tk.Frame):
+    """Siatka kafelków z miniaturami kształtów. Wybrany kafelek "zarasta mchem".
+
+    `options`: lista (klucz, podpis, punkty ścieżki). Miniatura to ta sama
+    ścieżka, którą przejdzie kursor, przeskalowana do kafelka.
+    """
+
+    TILE_W, TILE_H, ICON = 92, 64, 30
+
+    def __init__(self, parent, options: list[tuple[str, str, list[tuple[float, float]]]],
+                 value: str, on_change: Callable[[str], None], font, columns: int = 4):
+        super().__init__(parent, bg=parent["bg"])
+        self._value, self._on_change, self._font = value, on_change, font
+        self._tiles: dict[str, tk.Canvas] = {}
+        self._choices = {key: (label, points) for key, label, points in options}
+        for index, (key, _, _) in enumerate(options):
+            tile = tk.Canvas(self, width=self.TILE_W, height=self.TILE_H, bg=parent["bg"],
+                             highlightthickness=0, cursor="hand2")
+            tile.grid(row=index // columns, column=index % columns, padx=3, pady=3)
+            tile.bind("<Button-1>", lambda e, k=key: self._select(k))
+            self._tiles[key] = tile
+            self._draw(key)
+        for column in range(columns):
+            self.columnconfigure(column, weight=1)
+
+    def set(self, value: str) -> None:
+        old, self._value = self._value, value
+        self._draw(old)
+        self._draw(value)
+
+    def _select(self, key: str) -> None:
+        if key != self._value:
+            self.set(key)
+            self._on_change(key)
+
+    def _draw(self, key: str) -> None:
+        tile, (label, points) = self._tiles[key], self._choices[key]
+        selected = key == self._value
+        tile.delete("all")
+        rounded_rect(tile, 1, 1, self.TILE_W - 1, self.TILE_H - 1, 14,
+                     fill=mix(theme.SAGE, theme.PAPER, 0.45) if selected else theme.LINEN,
+                     outline=theme.MOSS if selected else theme.SAND, width=2 if selected else 1)
+        xs, ys = [p[0] for p in points], [p[1] for p in points]
+        extent = max(max(xs) - min(xs), max(ys) - min(ys)) or 1
+        cx, cy = self.TILE_W / 2, 24
+        ox, oy = (max(xs) + min(xs)) / 2, (max(ys) + min(ys)) / 2
+        coords = [c for x, y in points for c in (cx + (x - ox) / extent * self.ICON,
+                                                  cy + (y - oy) / extent * self.ICON)]
+        tile.create_line(*coords, fill=theme.MOSS if selected else theme.BARK, width=2,
+                         smooth=True, capstyle="round", joinstyle="round")
+        tile.create_text(cx, self.TILE_H - 12, text=label, font=self._font,
+                         fill=theme.INK if selected else theme.MUTED)
+
+
 class Pebble(tk.Canvas):
     """Kamyk statusu. Gdy coś się dzieje (połączony, parowanie), spokojnie "oddycha"."""
 

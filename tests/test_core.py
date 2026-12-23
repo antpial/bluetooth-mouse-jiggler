@@ -10,7 +10,7 @@ from pathlib import Path
 
 from jiggler import hid, settings
 from jiggler.jiggler import Jiggler
-from jiggler.patterns import PATTERNS, STEP_PX, Move
+from jiggler.patterns import PATTERNS, STEP_PX, TRACED, Move
 from jiggler.settings import Settings, SettingsWatcher
 
 
@@ -36,6 +36,16 @@ class PatternTest(unittest.TestCase):
                     self.assertEqual(sum(m.dx for m in moves), 0)
                     self.assertEqual(sum(m.dy for m in moves), 0)
 
+    def test_shapes_use_only_equal_axis_steps(self):
+        # Gwarancja powrotu kursora mimo przyspieszenia wskaźnika (patrz patterns.py).
+        for name in ("square", *TRACED):
+            for size in (8, 40, 200):
+                with self.subTest(pattern=name, size=size):
+                    moves = PATTERNS[name](random.Random(), size)
+                    self.assertTrue(moves)
+                    self.assertTrue(all(sorted((abs(m.dx), abs(m.dy))) == [0, STEP_PX]
+                                        for m in moves))
+
     def test_square_side_matches_size(self):
         moves = PATTERNS["square"](random.Random(), 100)
         self.assertEqual(sum(m.dx for m in moves if m.dx > 0), 100)
@@ -57,15 +67,17 @@ class SettingsTest(unittest.TestCase):
 
     def test_values_are_clamped_and_junk_ignored(self):
         self.path.write_text(json.dumps({"interval": 1, "size": 10_000, "speed": "szybko",
-                                         "variance": True, "os.system": "rm -rf /"}))
+                                         "variance": True, "pattern": "__import__",
+                                         "os.system": "rm -rf /"}))
         s = settings.load(self.path)
         self.assertEqual(s.interval, settings.LIMITS["interval"][0])
         self.assertEqual(s.size, settings.LIMITS["size"][1])
         self.assertEqual(s.speed, Settings().speed)
         self.assertEqual(s.variance, Settings().variance)
+        self.assertEqual(s.pattern, Settings().pattern)
 
     def test_save_and_load_round_trip(self):
-        original = Settings(interval=12, variance=50, size=64, speed=300)
+        original = Settings(interval=12, variance=50, size=64, speed=300, pattern="heart")
         settings.save(original, self.path)
         self.assertEqual(settings.load(self.path), original)
 
@@ -109,7 +121,7 @@ class JigglerLoopTest(unittest.TestCase):
     def test_loop_sends_pattern_moves_and_stops(self):
         expected = PATTERNS["square"](random.Random(), 40)
         sink = RecordingSink(len(expected))
-        sink.jiggler = Jiggler(sink, PATTERNS["square"], FakeWatcher())
+        sink.jiggler = Jiggler(sink, FakeWatcher())
         sink.jiggler.run()
         self.assertEqual(sink.moves, expected)
 

@@ -40,14 +40,16 @@ Odinstalowanie wszystkiego: `sudo ./uninstall.sh`.
 
 Aplikacja ([jiggler/gui/](jiggler/gui/), Tkinter) działa bez roota. Na wierzchu:
 status połączenia, przycisk **Włącz / Wyłącz**, **Sparuj nowe urządzenie** i
-suwaki **Rytmu ruchu**: częstotliwość, losowość przerw, wielkość ruchu i prędkość.
+**Rytm ruchu**: wybór kształtu (kwadrat, koło, serce, gwiazda, ósemka, siusiak,
+niewidoczne drgnięcie, losowe błądzenie) oraz suwaki częstotliwości, losowości
+przerw, wielkości ruchu i prędkości.
 Pod „Szczegółami” są lista sparowanych urządzeń z przyciskiem
 **Zapomnij wybrane** i log na żywo. Zamknięcie okna wyłącza jigglera,
 a zminimalizowanie nie.
 
 Suwaki zapisują [ustawienia](jiggler/settings.py) do `/etc/jiggler/settings.json`
 (zapis dla grupy `sudo`). Działający jiggler sprawdza ten plik co sekundę i zmienia
-rytm w locie, bez restartu i bez zrywania połączenia. Opcje `-i`, `-j`, `-s` i `--speed`
+rytm w locie, bez restartu i bez zrywania połączenia. Opcje `-p`, `-i`, `-j`, `-s` i `--speed`
 w linii poleceń mają pierwszeństwo przed plikiem. Parowanie kończy się samo po pierwszym połączeniu, a adres
 slave'a zostaje zapamiętany w `/var/lib/jiggler/host`, więc potem wystarczy „Włącz”.
 
@@ -109,7 +111,7 @@ to od drugiej strony: master w ogóle nie zaśnie z bezczynności.
 | Plik | Odpowiada za |
 |------|--------------|
 | [jiggler/hid.py](jiggler/hid.py) | Jak wygląda „mysz” dla slave'a: deskryptor raportu HID i 4-bajtowy raport |
-| [jiggler/patterns.py](jiggler/patterns.py) | Wzorce ruchu (`square`, `nudge`, `wander`), zawsze z powrotem do punktu startu |
+| [jiggler/patterns.py](jiggler/patterns.py) | Kształty ruchu: łamane zamieniane na równe kroki osiowe, zawsze z powrotem do punktu startu |
 | [jiggler/bluetooth/sdp.py](jiggler/bluetooth/sdp.py) | Rekord SDP: „wizytówka” myszy BT z deskryptorem HID |
 | [jiggler/bluetooth/hidp.py](jiggler/bluetooth/hidp.py) | Protokół HIDP na gniazdach L2CAP: połączenie, kanał control, ponowne łączenie |
 | [jiggler/bluetooth/bluez.py](jiggler/bluetooth/bluez.py) | D-Bus do bluetoothd: adapter, agent parowania, rejestracja SDP |
@@ -131,6 +133,8 @@ Ciekawostki do własnej analizy:
 * Raport leci z nagłówkiem HIDP `a1` (dane, raport wejściowy), np.
   `a1 00 ff 00 00` to „przesuń o 1 piksel w lewo”: bajt `0xff` to −1 w kodzie U2.
 * Na slave'ie (Linux) `sudo evtest` pokaże zdarzenia ruchu od „Wireless Optical Mouse”.
-* Wielkość i prędkość ruchu ustawisz suwakami w okienku albo opcjami `-s` i `--speed`.
+* Kształt, wielkość i prędkość ruchu ustawisz w okienku albo opcjami `-p`, `-s` i `--speed`.
+  Nowy kształt to funkcja zwracająca punkty łamanej plus wpis w `PATTERNS` i `LABELS`
+  w [jiggler/patterns.py](jiggler/patterns.py).
   Zakresy suwaków są w `LIMITS` w [jiggler/settings.py](jiggler/settings.py).
 * Nazwę urządzenia zmienisz w stałej `DEVICE_NAME` w [jiggler/bluetooth/sdp.py](jiggler/bluetooth/sdp.py).

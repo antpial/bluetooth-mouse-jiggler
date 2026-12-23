@@ -18,6 +18,8 @@ import tempfile
 from dataclasses import asdict, dataclass, fields, replace
 from pathlib import Path
 
+from .patterns import LABELS, PATTERNS
+
 log = logging.getLogger(__name__)
 
 SETTINGS_FILE = Path("/etc/jiggler/settings.json")
@@ -29,6 +31,7 @@ class Settings:
     variance: float = 30.0  # losowe odchylenie tej przerwy [% przerwy]
     size: int = 40          # wielkość ruchu: bok kwadratu [px]
     speed: float = 200.0    # prędkość kursora [px/s]
+    pattern: str = "square"  # kształt ruchu: klucz z patterns.PATTERNS
 
     @property
     def jitter(self) -> float:
@@ -36,20 +39,22 @@ class Settings:
         return self.interval * self.variance / 100
 
     def clamped(self) -> "Settings":
-        """Kopia z wartościami przyciętymi do LIMITS i właściwymi typami."""
-        values = {}
+        """Kopia z liczbami przyciętymi do LIMITS i znanym kształtem."""
+        values = {"pattern": self.pattern if self.pattern in PATTERNS else Settings.pattern}
         for f in fields(self):
+            if f.name not in LIMITS:
+                continue
             low, high = LIMITS[f.name]
             value = min(high, max(low, getattr(self, f.name)))
             values[f.name] = int(round(value)) if f.type is int else float(value)
         return Settings(**values)
 
     def describe(self) -> str:
-        return (f"co ~{self.interval:.0f} s (+/- {self.variance:.0f}%), "
-                f"ruch {self.size} px z prędkością {self.speed:.0f} px/s")
+        return (f"{LABELS[self.pattern].lower()} {self.size} px z prędkością {self.speed:.0f} px/s, "
+                f"co ~{self.interval:.0f} s (+/- {self.variance:.0f}%)")
 
 
-# Zakresy (min, max): te same dla suwaków w okienku i dla walidacji pliku.
+# Zakresy (min, max) pól liczbowych: te same dla suwaków w okienku i dla walidacji pliku.
 LIMITS: dict[str, tuple[float, float]] = {
     "interval": (5, 600),
     "variance": (0, 90),
@@ -73,7 +78,9 @@ def load(path: Path = SETTINGS_FILE) -> Settings:
     known = {}
     for f in fields(Settings):
         value = data.get(f.name)
-        if isinstance(value, (int, float)) and not isinstance(value, bool):
+        if f.name in LIMITS and isinstance(value, (int, float)) and not isinstance(value, bool):
+            known[f.name] = value
+        elif f.name == "pattern" and value in PATTERNS:
             known[f.name] = value
     return replace(Settings(), **known).clamped()
 

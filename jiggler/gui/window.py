@@ -11,13 +11,14 @@ import tkinter as tk
 from dataclasses import replace
 from tkinter import messagebox
 
-from .. import settings, state
+from .. import patterns, settings, state
 from ..bluetooth.sdp import DEVICE_NAME
 from . import theme
 from .model import (Device, Status, StatusTracker, compact_log_line, format_interval,
                     is_running, round_interval)
 from .system import INSTALLED_MARKER, UNIT_PAIR, UNIT_RUN, UNITS, LogFollower, PairedDevices, ServiceControl
-from .widgets import LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard, ScrollArea
+from .widgets import (LeafHeader, LeafSlider, Pebble, RoundedButton, RoundedCard, ScrollArea,
+                      ShapePicker)
 
 POLL_MS = 1000
 DEVICES_REFRESH_S = 5.0
@@ -106,6 +107,12 @@ class JigglerWindow:
                          bg=theme.PAPER, cursor="hand2")
         reset.pack(side="right")
         reset.bind("<Button-1>", lambda e: self._reset_settings())
+        tk.Label(card.body, text="Kształt", font=f.label, fg=theme.INK, bg=theme.PAPER,
+                 anchor="w").pack(fill="x", pady=(6, 2))
+        options = [(key, patterns.LABELS[key], patterns.preview(key)) for key in patterns.PATTERNS]
+        self._shape_picker = ShapePicker(card.body, options, self._settings.pattern,
+                                         self._shape_changed, f.small)
+        self._shape_picker.pack(fill="x", pady=(0, 4))
         for name, label, log, rounder, describe in SLIDERS:
             self._add_slider(card.body, name, label, log, rounder, describe)
         self._save_note = tk.Label(card.body, text="Zmiany działają od razu.", font=f.small,
@@ -144,6 +151,10 @@ class JigglerWindow:
         value_label.config(text=describe(slider.value))
         self._sliders[name] = (slider, value_label)
         self._describe[name] = describe
+
+    def _shape_changed(self, key: str) -> None:
+        self._settings = replace(self._settings, pattern=key)
+        self._schedule_save()
 
     def _build_details(self, body: tk.Frame) -> None:
         f = self._fonts
@@ -311,6 +322,7 @@ class JigglerWindow:
 
     def _reset_settings(self) -> None:
         self._settings = settings.Settings()
+        self._shape_picker.set(self._settings.pattern)
         for name, (slider, label) in self._sliders.items():
             value = getattr(self._settings, name)
             slider.set_value(value)

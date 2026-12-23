@@ -29,7 +29,10 @@ jigglera, btmon) podaj użytkownikowi do wykonania i poproś o wklejenie logu.
 Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu”):
 
 - `hid.py`: deskryptor raportu HID i 4-bajtowy raport myszy.
-- `patterns.py`: wzorce ruchu `(rng, size) -> [Move]` (domyślny `square`).
+- `patterns.py`: wzorce ruchu `(rng, size) -> [Move]`. Kształty (serce, gwiazda, …) to
+  łamane, które `_trace()` zamienia na kroki wyłącznie poziome i pionowe po `STEP_PX`.
+  Nowy kształt: funkcja z punktami, wpis w `PATTERNS`, `LABELS` i `TRACED`.
+  Kafelek w okienku i testy pojawią się same.
 - `settings.py`: interval, variance, size, speed. Plik `/etc/jiggler/settings.json`
   zapisuje okienko, a `SettingsWatcher` w usłudze czyta go w locie (mtime co 1 s).
   Plik jest zapisywalny dla grupy sudo, więc root tylko przycina z niego liczby do `LIMITS`.
@@ -60,10 +63,11 @@ Kolejność warstw (szczegółowa mapa plików: README.md, sekcja „Mapa kodu�
 - Komentarze, docstringi i komunikaty logów piszemy po polsku, nazwy w kodzie po angielsku.
 - Rdzeń używa tylko biblioteki standardowej. Wyjątki: `dbus` i `gi`, i to wyłącznie
   w `bluetooth/bluez.py`, importowane leniwie, żeby `--dry-run` i testy działały bez nich.
-- Każdy wzorzec ruchu musi sumować się do (0, 0). Ruch „tam” i „z powrotem” musi
-  mieć identyczne kroki, bo przyspieszenie wskaźnika na slave'ie wzmacnia szybkie
-  ruchy mocniej. Przez to zrezygnowaliśmy z rysowania napisów.
-- Pilnuje tego test: nowe wzorce trafiają do `PATTERNS`, a test sprawdza je automatycznie.
+- Każdy wzorzec ruchu musi sumować się do (0, 0) i składać się z kroków tej samej długości.
+  Przyspieszenie wskaźnika na slave'ie wzmacnia szybkie ruchy mocniej, więc przy różnych
+  krokach kursor nie wraca na miejsce. Przez to napisy z szybkimi skokami nie zadziałały.
+  Kształty są bezpieczne, bo `_trace()` daje same kroki osiowe po `STEP_PX`.
+- Pilnują tego testy: nowe wzorce trafiają do `PATTERNS`, a testy sprawdzają je automatycznie.
 - Nie wpisuj do repozytorium prawdziwych adresów MAC ani nazw urządzeń użytkownika.
   W testach używaj zmyślonych, np. `11:22:33:44:55:66`.
 
