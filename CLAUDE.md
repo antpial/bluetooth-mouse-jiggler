@@ -2,7 +2,7 @@
 
 Mouse jiggler: laptop z Linuksem (master) udaje mysz Bluetooth Classic (HID)
 przed innym komputerem (slave) i co jakiś czas rusza kursorem. Slave nie
-potrzebuje żadnego oprogramowania. Opis dla użytkownika jest w README.md.
+potrzebuje żadnego oprogramowania. Opis dla użytkownika jest w README.md (po angielsku; interfejs aplikacji zostaje po polsku).
 
 ## Commity
 
@@ -26,7 +26,7 @@ jigglera, btmon) podaj użytkownikowi do wykonania i poproś o wklejenie logu.
 
 ## Architektura
 
-Kolejność warstw (drzewo plików: README.md, sekcja „Budowa projektu”):
+Kolejność warstw (drzewo plików: README.md, sekcja „Project layout”):
 
 - `hid.py`: deskryptor raportu HID i 4-bajtowy raport myszy.
 - `patterns.py`: wzorce ruchu `(rng, size) -> [Move]`. Kształty (serce, gwiazda, …) to
